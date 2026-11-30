@@ -79,6 +79,7 @@ type Product = {
   is_bestseller: boolean;
   is_published: boolean;
   is_upcoming?: boolean;
+  is_new_launch?: boolean;
 };
 
 type OrderItem = {
@@ -163,6 +164,14 @@ export type SiteContent = {
   upcomingHeroText: string;
   upcomingShopKicker: string;
   upcomingShopTitle: string;
+  // Newly Launched Candles Page & Popup
+  newLaunchHeroEyebrow: string;
+  newLaunchHeroTitle: string;
+  newLaunchHeroText: string;
+  newLaunchShopKicker: string;
+  newLaunchShopTitle: string;
+  newLaunchPopupTitle: string;
+  newLaunchPopupText: string;
 };
 
 const DEFAULT_SITE_CONTENT: SiteContent = {
@@ -210,6 +219,13 @@ const DEFAULT_SITE_CONTENT: SiteContent = {
   upcomingHeroText: 'Preview our upcoming small-batch scented candles currently curing in our studio. Reserve your favourites early or explore upcoming blends.',
   upcomingShopKicker: '02 / Upcoming collection',
   upcomingShopTitle: 'Coming soon to your sanctuary.',
+  newLaunchHeroEyebrow: 'Newly Launched · Freshly Poured',
+  newLaunchHeroTitle: 'Just arrived from the hills.',
+  newLaunchHeroText: 'Discover our newest handcrafted scented candles, poured in small batches and ready to bring fresh warmth to your home.',
+  newLaunchShopKicker: '02 / Newly launched',
+  newLaunchShopTitle: 'Freshly launched rituals.',
+  newLaunchPopupTitle: 'Just Launched · New Arrivals',
+  newLaunchPopupText: 'Our newest small-batch Sahyadri Glow candles are now live. Be among the first to bring these freshly poured fragrances home.',
 };
 
 function getUpcomingIdMap(): Record<string, boolean> {
@@ -237,11 +253,38 @@ function setProductUpcomingFlag(productId: string, isUpcoming: boolean) {
   }
 }
 
+function getNewLaunchIdMap(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem('sahyadri_new_launch_ids');
+    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function setProductNewLaunchFlag(productId: string, isNewLaunch: boolean) {
+  try {
+    const map = getNewLaunchIdMap();
+    map[productId] = isNewLaunch;
+    localStorage.setItem('sahyadri_new_launch_ids', JSON.stringify(map));
+
+    const storedCustom = JSON.parse(localStorage.getItem('sahyadri_custom_products') ?? '[]') as Product[];
+    const updatedCustom = storedCustom.map((p) =>
+      p.id === productId ? { ...p, is_new_launch: isNewLaunch } : p
+    );
+    localStorage.setItem('sahyadri_custom_products', JSON.stringify(updatedCustom));
+  } catch {
+    // ignore
+  }
+}
+
 function applyUpcomingFlags(prods: Product[]): Product[] {
-  const map = getUpcomingIdMap();
+  const upcomingMap = getUpcomingIdMap();
+  const newLaunchMap = getNewLaunchIdMap();
   return prods.map((p) => ({
     ...p,
-    is_upcoming: typeof map[p.id] === 'boolean' ? map[p.id] : Boolean(p.is_upcoming),
+    is_upcoming: typeof upcomingMap[p.id] === 'boolean' ? upcomingMap[p.id] : Boolean(p.is_upcoming),
+    is_new_launch: typeof newLaunchMap[p.id] === 'boolean' ? newLaunchMap[p.id] : Boolean(p.is_new_launch),
   }));
 }
 
@@ -448,12 +491,14 @@ const STORY_LOGO = '/images/logo_b.png';
 
 function App() {
   const [products, setProducts] = useState<Product[]>([]);
-  const [activePage, setActivePage] = useState<'home' | 'upcoming'>(() => {
-    if (typeof window !== 'undefined' && window.location.hash === '#upcoming') {
-      return 'upcoming';
+  const [activePage, setActivePage] = useState<'home' | 'upcoming' | 'new-launch'>(() => {
+    if (typeof window !== 'undefined') {
+      if (window.location.hash === '#upcoming') return 'upcoming';
+      if (window.location.hash === '#new-launch') return 'new-launch';
     }
     return 'home';
   });
+  const [isNewLaunchPopupOpen, setIsNewLaunchPopupOpen] = useState(false);
   const [cart, setCart] = useState<CartItem[]>(() => {
     try { return JSON.parse(localStorage.getItem('sahyadri-cart') ?? '[]') as CartItem[]; } catch { return []; }
   });
@@ -621,13 +666,34 @@ function App() {
     const handleHashChange = () => {
       if (window.location.hash === '#upcoming') {
         setActivePage('upcoming');
+      } else if (window.location.hash === '#new-launch') {
+        setActivePage('new-launch');
       } else if (window.location.hash === '#top' || window.location.hash === '') {
         setActivePage('home');
       }
     };
     window.addEventListener('hashchange', handleHashChange);
+
+    let popupTimer: number | undefined;
+    try {
+      const seenPopup = sessionStorage.getItem('sahyadri_new_launch_popup_seen');
+      if (!seenPopup && window.location.hash !== '#new-launch') {
+        popupTimer = window.setTimeout(() => {
+          setIsNewLaunchPopupOpen(true);
+          try {
+            sessionStorage.setItem('sahyadri_new_launch_popup_seen', '1');
+          } catch {
+            // ignore
+          }
+        }, 900);
+      }
+    } catch {
+      // ignore
+    }
+
     return () => {
       isMounted = false;
+      if (popupTimer) window.clearTimeout(popupTimer);
       window.removeEventListener('hashchange', handleHashChange);
     };
   }, []);
@@ -650,7 +716,9 @@ function App() {
   const pageProducts = useMemo(() => {
     return products.filter((product) => {
       if (product.is_published === false) return false;
-      return activePage === 'upcoming' ? Boolean(product.is_upcoming) : !product.is_upcoming;
+      if (activePage === 'upcoming') return Boolean(product.is_upcoming);
+      if (activePage === 'new-launch') return Boolean(product.is_new_launch);
+      return !product.is_upcoming && !product.is_new_launch;
     });
   }, [products, activePage]);
 
@@ -658,6 +726,12 @@ function App() {
     () => products.filter((p) => p.is_upcoming && p.is_published !== false).length,
     [products]
   );
+
+  const newLaunchProducts = useMemo(
+    () => products.filter((p) => p.is_new_launch && p.is_published !== false),
+    [products]
+  );
+  const newLaunchCount = newLaunchProducts.length;
 
   const filteredProducts = useMemo(() => pageProducts.filter((product) => {
     const matchesCategory = activeCategory === 'all' || product.category === activeCategory;
@@ -788,12 +862,18 @@ function App() {
     );
   };
   const scrollToShop = () => document.getElementById('shop')?.scrollIntoView({ behavior: 'smooth' });
-  const switchPage = (page: 'home' | 'upcoming', scrollTargetId?: string) => {
+  const switchPage = (page: 'home' | 'upcoming' | 'new-launch', scrollTargetId?: string) => {
     setIsMenuOpen(false);
     setActivePage(page);
     setActiveCategory('all');
     try {
-      const targetHash = scrollTargetId ? `#${scrollTargetId}` : page === 'upcoming' ? '#upcoming' : '#top';
+      const targetHash = scrollTargetId
+        ? `#${scrollTargetId}`
+        : page === 'upcoming'
+        ? '#upcoming'
+        : page === 'new-launch'
+        ? '#new-launch'
+        : '#top';
       window.history.replaceState(null, '', targetHash);
     } catch {
       // ignore
@@ -810,9 +890,16 @@ function App() {
     }, 80);
   };
   const goToCollection = (col: CustomCollection) => {
-    const hasHomeProducts = products.some((p) => !p.is_upcoming && p.is_published !== false && col.productIds.includes(p.id));
+    const hasHomeProducts = products.some((p) => !p.is_upcoming && !p.is_new_launch && p.is_published !== false && col.productIds.includes(p.id));
+    const hasNewLaunchProducts = products.some((p) => p.is_new_launch && p.is_published !== false && col.productIds.includes(p.id));
     const hasUpcomingProducts = products.some((p) => p.is_upcoming && p.is_published !== false && col.productIds.includes(p.id));
-    const targetPage: 'home' | 'upcoming' = !hasHomeProducts && hasUpcomingProducts ? 'upcoming' : 'home';
+    const targetPage: 'home' | 'upcoming' | 'new-launch' = hasHomeProducts
+      ? 'home'
+      : hasNewLaunchProducts
+      ? 'new-launch'
+      : hasUpcomingProducts
+      ? 'upcoming'
+      : 'home';
     switchPage(targetPage, `collection-${col.slug}`);
   };
   const navigate = (id: string) => {
@@ -843,6 +930,7 @@ function App() {
   }
 
   const isUpcomingPage = activePage === 'upcoming';
+  const isNewLaunchPage = activePage === 'new-launch';
   const publishedCollections = customCollections.filter(
     (c) => c.is_published && products.some((p) => p.is_published !== false && c.productIds.includes(p.id))
   );
@@ -892,6 +980,12 @@ function App() {
         <nav className={`main-nav ${isMenuOpen ? 'is-open' : ''}`}>
           <button className={activePage === 'home' ? 'nav-active' : ''} onClick={() => switchPage('home')}>Home</button>
           <button onClick={() => switchPage('home', 'shop')}>Shop</button>
+          <button
+            className={`nav-upcoming-btn ${activePage === 'new-launch' ? 'nav-active' : ''}`}
+            onClick={() => switchPage('new-launch')}
+          >
+            Newly Launched {newLaunchCount > 0 && <span className="nav-upcoming-badge nav-new-badge">{newLaunchCount}</span>}
+          </button>
           <button
             className={`nav-upcoming-btn ${activePage === 'upcoming' ? 'nav-active' : ''}`}
             onClick={() => switchPage('upcoming')}
@@ -976,14 +1070,37 @@ function App() {
       <main id="top">
         <section className="hero-section">
           <div className="hero-copy">
-            <p className="eyebrow">{isUpcomingPage ? siteContent.upcomingHeroEyebrow : siteContent.heroEyebrow}</p>
-            <h1>{isUpcomingPage ? siteContent.upcomingHeroTitle : siteContent.heroTitle}</h1>
-            <p className="hero-text">{isUpcomingPage ? siteContent.upcomingHeroText : siteContent.heroText}</p>
+            <p className="eyebrow">
+              {isNewLaunchPage
+                ? siteContent.newLaunchHeroEyebrow
+                : isUpcomingPage
+                ? siteContent.upcomingHeroEyebrow
+                : siteContent.heroEyebrow}
+            </p>
+            <h1>
+              {isNewLaunchPage
+                ? siteContent.newLaunchHeroTitle
+                : isUpcomingPage
+                ? siteContent.upcomingHeroTitle
+                : siteContent.heroTitle}
+            </h1>
+            <p className="hero-text">
+              {isNewLaunchPage
+                ? siteContent.newLaunchHeroText
+                : isUpcomingPage
+                ? siteContent.upcomingHeroText
+                : siteContent.heroText}
+            </p>
             <div className="hero-actions">
               <button className="button button-dark" onClick={scrollToShop}>
-                {isUpcomingPage ? 'Explore upcoming candles' : siteContent.heroPrimaryBtn} <ArrowRight size={16} />
+                {isNewLaunchPage
+                  ? 'Shop newly launched'
+                  : isUpcomingPage
+                  ? 'Explore upcoming candles'
+                  : siteContent.heroPrimaryBtn}{' '}
+                <ArrowRight size={16} />
               </button>
-              {isUpcomingPage ? (
+              {isUpcomingPage || isNewLaunchPage ? (
                 <button className="text-button" onClick={() => switchPage('home', 'shop')}>
                   Back to current shop <ArrowRight size={16} />
                 </button>
@@ -995,7 +1112,7 @@ function App() {
             </div>
             <div className="hero-note"><span className="note-line" /> <span>{siteContent.heroFounderNote}</span></div>
           </div>
-          <div className="hero-image-wrap"><img src="https://images.pexels.com/photos/6101288/pexels-photo-6101288.jpeg?auto=compress&cs=tinysrgb&h=650&w=940" alt="Sahyadri Glow botanical scented candle surrounded by eucalyptus and warm light" width="650" height="812" loading="lazy" decoding="async" /><div className="hero-image-caption"><span>{isUpcomingPage ? 'SOON' : '01'}</span><span>{isUpcomingPage ? 'Small-batch previews' : 'Find your quiet glow'}</span></div></div>
+          <div className="hero-image-wrap"><img src="https://images.pexels.com/photos/6101288/pexels-photo-6101288.jpeg?auto=compress&cs=tinysrgb&h=650&w=940" alt="Sahyadri Glow botanical scented candle surrounded by eucalyptus and warm light" width="650" height="812" loading="lazy" decoding="async" /><div className="hero-image-caption"><span>{isNewLaunchPage ? 'NEW' : isUpcomingPage ? 'SOON' : '01'}</span><span>{isNewLaunchPage ? 'Freshly launched' : isUpcomingPage ? 'Small-batch previews' : 'Find your quiet glow'}</span></div></div>
         </section>
 
         <section id="fragrances" className="intro-section section-padding">
@@ -1013,15 +1130,27 @@ function App() {
         <section id="shop" className="shop-section section-padding">
           <div className="shop-heading">
             <div>
-              <div className="section-kicker">{isUpcomingPage ? siteContent.upcomingShopKicker : siteContent.shopKicker}</div>
-              <h2>{isUpcomingPage ? siteContent.upcomingShopTitle : siteContent.shopTitle}</h2>
+              <div className="section-kicker">
+                {isNewLaunchPage
+                  ? siteContent.newLaunchShopKicker
+                  : isUpcomingPage
+                  ? siteContent.upcomingShopKicker
+                  : siteContent.shopKicker}
+              </div>
+              <h2>
+                {isNewLaunchPage
+                  ? siteContent.newLaunchShopTitle
+                  : isUpcomingPage
+                  ? siteContent.upcomingShopTitle
+                  : siteContent.shopTitle}
+              </h2>
             </div>
             <button className="round-arrow" onClick={scrollToShop} aria-label="Scroll to shop collection"><ArrowRight size={18} /></button>
           </div>
           <div className="filter-row">
             <div className="filter-tabs">
               <button className={activeCategory === 'all' ? 'active' : ''} onClick={() => setActiveCategory('all')}>
-                {isUpcomingPage ? 'All upcoming' : 'All candles'}
+                {isNewLaunchPage ? 'All new launches' : isUpcomingPage ? 'All upcoming' : 'All candles'}
               </button>
               <button className={activeCategory === 'single' ? 'active' : ''} onClick={() => setActiveCategory('single')}>Single fragrances</button>
               <button className={activeCategory === 'blend' ? 'active' : ''} onClick={() => setActiveCategory('blend')}>Signature blends</button>
@@ -1038,19 +1167,27 @@ function App() {
                 </button>
               ))}
             </div>
-            <span className="product-count">{isLoading ? 'Loading collection...' : `${filteredProducts.length} ${isUpcomingPage ? 'upcoming fragrances' : 'fragrances'}`}</span>
+            <span className="product-count">{isLoading ? 'Loading collection...' : `${filteredProducts.length} ${isNewLaunchPage ? 'new launches' : isUpcomingPage ? 'upcoming fragrances' : 'fragrances'}`}</span>
           </div>
           {loadError && <p className="catalog-note">{loadError}</p>}
           {filteredProducts.length === 0 && !isLoading ? (
             <div className="upcoming-empty-state">
-              <Clock size={36} />
-              <h3>{isUpcomingPage ? 'New upcoming candles are being poured' : 'No fragrances matched your filter'}</h3>
+              {isNewLaunchPage ? <Sparkles size={36} /> : <Clock size={36} />}
+              <h3>
+                {isNewLaunchPage
+                  ? 'Fresh launches are arriving soon'
+                  : isUpcomingPage
+                  ? 'New upcoming candles are being poured'
+                  : 'No fragrances matched your filter'}
+              </h3>
               <p>
-                {isUpcomingPage
+                {isNewLaunchPage
+                  ? 'Newly launched candles added in our studio will appear right here. Browse our signature collection in the meantime.'
+                  : isUpcomingPage
                   ? 'Our upcoming small-batch releases will appear here as soon as they are added from the studio. Explore our current collection in the meantime.'
                   : 'Try clearing your search or switching fragrance categories.'}
               </p>
-              {isUpcomingPage && (
+              {(isUpcomingPage || isNewLaunchPage) && (
                 <button className="button button-dark" onClick={() => switchPage('home', 'shop')}>
                   Browse current collection <ArrowRight size={16} />
                 </button>
@@ -1163,7 +1300,7 @@ function App() {
       <footer className="site-footer">
         <div className="footer-top">
           <div className="footer-brand"><span className="footer-brand-text">Sahyadri Glow</span><p>Bringing the Essence of Sahyadri to Your Home.</p></div>
-          <div className="footer-links"><div><strong>Explore</strong><button onClick={() => switchPage('home', 'shop')}>Shop candles</button><button onClick={() => switchPage('upcoming')}>Upcoming candles</button><button onClick={() => navigate('story')}>Our story</button><button onClick={() => navigate('contact')}>Contact</button></div><div><strong>Help</strong><button onClick={() => showToast('Shipping: ₹100 up to 1kg, ₹150 up to 2kg, ₹200 up to 3kg. Delivery in 5-7 business days across India.')}>Shipping & returns</button><a href="tel:8275165651">Call: 8275165651</a><a href="https://www.instagram.com/sahyadriglow" target="_blank" rel="noreferrer">Instagram</a></div></div>
+          <div className="footer-links"><div><strong>Explore</strong><button onClick={() => switchPage('home', 'shop')}>Shop candles</button><button onClick={() => switchPage('new-launch')}>Newly launched candles</button><button onClick={() => switchPage('upcoming')}>Upcoming candles</button><button onClick={() => navigate('story')}>Our story</button><button onClick={() => navigate('contact')}>Contact</button></div><div><strong>Help</strong><button onClick={() => showToast('Shipping: ₹100 up to 1kg, ₹150 up to 2kg, ₹200 up to 3kg. Delivery in 5-7 business days across India.')}>Shipping & returns</button><a href="tel:8275165651">Call: 8275165651</a><a href="https://www.instagram.com/sahyadriglow" target="_blank" rel="noreferrer">Instagram</a></div></div>
           <div className="footer-instagram"><Instagram size={19} /><span>@sahyadriglow</span><a href="https://www.instagram.com/sahyadriglow" target="_blank" rel="noreferrer">Follow along <ArrowRight size={15} /></a></div>
         </div>
         <div className="footer-bottom"><span>© 2026 Sahyadri Glow</span><span>Made with warmth in India</span><span>Privacy · Terms</span></div>
@@ -1236,6 +1373,81 @@ function App() {
         />
       )}
       {isAdminPanelOpen && <AdminLogin onClose={() => setIsAdminPanelOpen(false)} onSuccess={() => { setIsAdminPanelOpen(false); setIsAdminMode(true); }} showToast={showToast} />}
+
+      {isNewLaunchPopupOpen && (
+        <div className="modal-backdrop new-launch-popup-backdrop" onClick={() => setIsNewLaunchPopupOpen(false)}>
+          <div className="new-launch-popup-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Newly Launched Candles">
+            <button className="modal-close" onClick={() => setIsNewLaunchPopupOpen(false)} aria-label="Close new launch announcement">
+              <X size={20} />
+            </button>
+            <div className="new-launch-popup-badge">
+              <Sparkles size={14} /> <span>Freshly Poured</span>
+            </div>
+            <h2>{siteContent.newLaunchPopupTitle}</h2>
+            <p className="new-launch-popup-text">{siteContent.newLaunchPopupText}</p>
+
+            {newLaunchProducts.length > 0 && (
+              <div className="new-launch-popup-grid">
+                {newLaunchProducts.slice(0, 3).map((prod) => {
+                  const { salePrice } = getProductPricing(prod);
+                  return (
+                    <button
+                      key={prod.id}
+                      type="button"
+                      className="new-launch-popup-card"
+                      onClick={() => {
+                        setIsNewLaunchPopupOpen(false);
+                        setSelectedProduct(prod);
+                      }}
+                    >
+                      <img src={getProductImages(prod)[0]} alt={prod.name} />
+                      <div>
+                        <strong>{prod.name}</strong>
+                        <span>₹{salePrice.toLocaleString('en-IN')}</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="new-launch-popup-actions">
+              <button
+                type="button"
+                className="button button-dark"
+                onClick={() => {
+                  setIsNewLaunchPopupOpen(false);
+                  switchPage('new-launch');
+                }}
+              >
+                Explore Newly Launched Candles <ArrowRight size={16} />
+              </button>
+              <button
+                type="button"
+                className="button button-outline"
+                onClick={() => setIsNewLaunchPopupOpen(false)}
+              >
+                Continue Browsing
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <a
+        href={`https://wa.me/91${(siteContent.contactPhone || '8275165651').replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent('Hi Sahyadri Glow, I would like to know more about your handcrafted scented candles.')}`}
+        target="_blank"
+        rel="noreferrer"
+        className="whatsapp-float-btn"
+        aria-label="Chat with Sahyadri Glow on WhatsApp"
+        title="Chat with us on WhatsApp"
+      >
+        <svg viewBox="0 0 32 32" width="24" height="24" fill="currentColor" aria-hidden="true">
+          <path d="M16.002 2.667C8.64 2.667 2.669 8.637 2.669 16c0 2.352.616 4.648 1.787 6.672L2.56 29.333l6.827-1.792A13.275 13.275 0 0 0 16.002 29.333c7.363 0 13.333-5.971 13.333-13.333S23.365 2.667 16.002 2.667zm7.768 18.88c-.325.912-1.883 1.744-2.611 1.845-.693.096-1.571.139-2.536-.168-.584-.187-1.333-.435-2.299-.851-4.045-1.747-6.688-5.824-6.891-6.093-.203-.269-1.648-2.192-1.648-4.181s1.043-2.968 1.413-3.373c.371-.405.808-.507 1.077-.507.269 0 .539.003.773.013.248.011.581-.093.909.693.336.808 1.144 2.789 1.245 2.992.101.203.168.44.035.709-.133.269-.203.437-.405.672-.203.235-.427.525-.608.704-.203.203-.413.421-.179.827.235.405 1.045 1.725 2.245 2.795 1.544 1.376 2.845 1.803 3.251 2.005.405.203.643.168.877-.101.235-.269 1.011-1.179 1.28-1.584.269-.405.539-.336.909-.203.371.133 2.357 1.112 2.763 1.315.405.203.675.304.773.472.099.168.099.976-.227 1.888z" />
+        </svg>
+        <span className="whatsapp-float-label">WhatsApp</span>
+      </a>
+
       {toast.visible && <div className="toast"><Check size={17} /> {toast.message}</div>}
     </div>
   );
@@ -1250,8 +1462,16 @@ function ProductCard({ product, onSelect, onAdd, compact = false }: { product: P
     <div className="product-image-container">
       <button className="product-image" onClick={() => onSelect(product)} aria-label={`View details for ${product.name} scented candle`}>
         <img src={images[activeImgIndex] ?? images[0]} alt={`Sahyadri Glow ${product.name} candle`} width="470" height="325" loading="lazy" decoding="async" />
-        <span className={`product-tag ${product.is_upcoming ? 'upcoming-tag' : ''}`}>
-          {product.is_upcoming ? `Upcoming · ${product.category === 'blend' ? 'Blend' : 'Preview'}` : product.category === 'blend' ? 'Blend' : product.is_bestseller ? 'Bestseller' : 'Single note'}
+        <span className={`product-tag ${product.is_new_launch ? 'new-launch-tag' : product.is_upcoming ? 'upcoming-tag' : ''}`}>
+          {product.is_new_launch
+            ? `New Launch · ${product.category === 'blend' ? 'Blend' : 'Fresh'}`
+            : product.is_upcoming
+            ? `Upcoming · ${product.category === 'blend' ? 'Blend' : 'Preview'}`
+            : product.category === 'blend'
+            ? 'Blend'
+            : product.is_bestseller
+            ? 'Bestseller'
+            : 'Single note'}
         </span>
         <span className="quick-view">Quick view <ArrowRight size={14} /></span>
       </button>
@@ -2857,13 +3077,14 @@ function AdminPanel({
   availableProducts: Product[];
   onProductsUpdated?: () => void | Promise<void>;
 }) {
-  const [activeTab, setActiveTab] = useState<'products' | 'upcoming' | 'collections' | 'orders' | 'content'>('products');
+  const [activeTab, setActiveTab] = useState<'products' | 'upcoming' | 'new-launch' | 'collections' | 'orders' | 'content'>('products');
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [isAdding, setIsAdding] = useState(false);
   const [isAddingCombo, setIsAddingCombo] = useState(false);
   const [isAddingUpcoming, setIsAddingUpcoming] = useState(false);
+  const [isAddingNewLaunch, setIsAddingNewLaunch] = useState(false);
 
   // Collections state
   const [editingCollection, setEditingCollection] = useState<CustomCollection | null>(null);
@@ -3007,11 +3228,41 @@ function AdminPanel({
   const handleToggleUpcoming = (product: Product) => {
     const nextState = !product.is_upcoming;
     setProductUpcomingFlag(product.id, nextState);
-    setProducts((prev) => prev.map((p) => (p.id === product.id ? { ...p, is_upcoming: nextState } : p)));
+    if (nextState) {
+      setProductNewLaunchFlag(product.id, false);
+    }
+    setProducts((prev) =>
+      prev.map((p) =>
+        p.id === product.id
+          ? { ...p, is_upcoming: nextState, is_new_launch: nextState ? false : p.is_new_launch }
+          : p
+      )
+    );
     void onProductsUpdated?.();
     showToast(
       nextState
         ? `"${product.name}" moved to Upcoming Candles page.`
+        : `"${product.name}" moved to Current Shop page.`
+    );
+  };
+
+  const handleToggleNewLaunch = (product: Product) => {
+    const nextState = !product.is_new_launch;
+    setProductNewLaunchFlag(product.id, nextState);
+    if (nextState) {
+      setProductUpcomingFlag(product.id, false);
+    }
+    setProducts((prev) =>
+      prev.map((p) =>
+        p.id === product.id
+          ? { ...p, is_new_launch: nextState, is_upcoming: nextState ? false : p.is_upcoming }
+          : p
+      )
+    );
+    void onProductsUpdated?.();
+    showToast(
+      nextState
+        ? `"${product.name}" moved to Newly Launched page & pop-up.`
         : `"${product.name}" moved to Current Shop page.`
     );
   };
@@ -3139,6 +3390,23 @@ function AdminPanel({
             </button>
           </div>
         )}
+        {activeTab === 'new-launch' && (
+          <div className="admin-product-btn-group">
+            <button
+              className="button button-combo-header"
+              onClick={() => {
+                setIsAddingNewLaunch(true);
+                setIsAddingCombo(true);
+              }}
+              title="Add a newly launched Combo pack"
+            >
+              <Sparkles size={16} /> + Add New Launch Combo
+            </button>
+            <button className="button button-dark" onClick={() => setIsAddingNewLaunch(true)}>
+              <Plus size={16} /> + Add Newly Launched
+            </button>
+          </div>
+        )}
         {activeTab === 'collections' && (
           <button className="button button-dark" onClick={() => setIsAddingCollection(true)}>
             <Plus size={16} /> + Add Collection
@@ -3170,7 +3438,13 @@ function AdminPanel({
           className={`admin-tab-btn ${activeTab === 'products' ? 'active' : ''}`}
           onClick={() => setActiveTab('products')}
         >
-          <Package size={17} /> Current Shop ({products.filter((p) => !p.is_upcoming).length})
+          <Package size={17} /> Current Shop ({products.filter((p) => !p.is_upcoming && !p.is_new_launch).length})
+        </button>
+        <button
+          className={`admin-tab-btn ${activeTab === 'new-launch' ? 'active' : ''}`}
+          onClick={() => setActiveTab('new-launch')}
+        >
+          <Zap size={17} /> Newly Launched ({products.filter((p) => p.is_new_launch).length})
         </button>
         <button
           className={`admin-tab-btn ${activeTab === 'upcoming' ? 'active' : ''}`}
@@ -3199,7 +3473,7 @@ function AdminPanel({
       </div>
 
       {activeTab === 'products' && (() => {
-        const currentShopProducts = products.filter((p) => !p.is_upcoming);
+        const currentShopProducts = products.filter((p) => !p.is_upcoming && !p.is_new_launch);
         return (
         <>
           <div className="admin-stats">
@@ -3229,7 +3503,74 @@ function AdminPanel({
                     <button className={`admin-toggle ${product.is_published ? 'on' : ''}`} onClick={() => handleToggle(product.id, 'is_published')} title="Published"><Eye size={15} /></button>
                     <button className={`admin-toggle ${product.is_featured ? 'on' : ''}`} onClick={() => handleToggle(product.id, 'is_featured')} title="Featured"><Star size={15} /></button>
                     <button className={`admin-toggle ${product.is_bestseller ? 'on' : ''}`} onClick={() => handleToggle(product.id, 'is_bestseller')} title="Bestseller"><Sparkles size={15} /></button>
+                    <button className={`admin-toggle ${product.is_new_launch ? 'on' : ''}`} onClick={() => handleToggleNewLaunch(product)} title="Move to Newly Launched page & pop-up"><Zap size={15} /></button>
                     <button className={`admin-toggle ${product.is_upcoming ? 'on' : ''}`} onClick={() => handleToggleUpcoming(product)} title="Move to Upcoming Candles page"><Clock size={15} /></button>
+                  </div>
+                  <div className="admin-row-actions">
+                    <button className="admin-action edit" onClick={() => setEditingProduct(product)}><Pencil size={16} /></button>
+                    <button className="admin-action delete" onClick={() => handleDelete(product.id)}><Trash2 size={16} /></button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+        );
+      })()}
+
+      {/* Newly Launched Candles Tab */}
+      {activeTab === 'new-launch' && (() => {
+        const newLaunchList = products.filter((p) => Boolean(p.is_new_launch));
+        return (
+        <>
+          <div className="admin-stats">
+            <div className="admin-stat"><Zap size={20} /><div><b>{newLaunchList.length}</b><span>Newly Launched</span></div></div>
+            <div className="admin-stat"><Eye size={20} /><div><b>{newLaunchList.filter(p => p.is_published).length}</b><span>Published</span></div></div>
+            <div className="admin-stat"><Star size={20} /><div><b>{newLaunchList.filter(p => p.is_featured).length}</b><span>Featured</span></div></div>
+            <div className="admin-stat"><Sparkles size={20} /><div><b>{newLaunchList.filter(p => p.is_bestseller).length}</b><span>Bestsellers</span></div></div>
+          </div>
+
+          <div className="admin-collections-header">
+            <div>
+              <h3>Newly Launched Candles Manager</h3>
+              <p>Candles added here appear on the dedicated Newly Launched page and inside the New Launch website pop-up.</p>
+            </div>
+            <button className="button button-dark" onClick={() => setIsAddingNewLaunch(true)}>
+              <Plus size={16} /> Add Newly Launched
+            </button>
+          </div>
+
+          {loading ? <p className="admin-loading">Loading newly launched candles...</p> : newLaunchList.length === 0 ? (
+            <div className="admin-empty-state">
+              <Zap size={40} />
+              <h4>No newly launched candles added yet</h4>
+              <p>Click "Add Newly Launched" to showcase new releases on the Newly Launched page and pop-up, or click the lightning icon on any current candle to move it here.</p>
+              <button className="button button-dark" onClick={() => setIsAddingNewLaunch(true)}>
+                <Plus size={16} /> Add your first newly launched candle
+              </button>
+            </div>
+          ) : (
+            <div className="admin-table">
+              {newLaunchList.map((product) => (
+                <div className="admin-row" key={product.id}>
+                  <div className="admin-row-image"><img src={getProductImages(product)[0]} alt={product.name} width="56" height="56" loading="lazy" /></div>
+                  <div className="admin-row-info">
+                    <h3>{product.name} <span className="admin-new-launch-pill">New Launch</span></h3>
+                    <span>{product.category === 'blend' ? 'Signature blend' : 'Single fragrance'}</span>
+                    <p>{product.description.slice(0, 60)}{product.description.length > 60 ? '...' : ''}</p>
+                  </div>
+                  <div className="admin-row-price">
+                    {product.sale_price_inr ? <><b>₹{product.sale_price_inr}</b><s>₹{product.price_inr}</s></> : product.price_inr ? <b>₹{product.price_inr}</b> : <span className="admin-no-price">Not set</span>}
+                  </div>
+                  <div className="admin-row-stock">
+                    <b>{product.stock_quantity}</b><span>in stock</span>
+                  </div>
+                  <div className="admin-row-toggles">
+                    <button className={`admin-toggle ${product.is_published ? 'on' : ''}`} onClick={() => handleToggle(product.id, 'is_published')} title="Published"><Eye size={15} /></button>
+                    <button className={`admin-toggle ${product.is_featured ? 'on' : ''}`} onClick={() => handleToggle(product.id, 'is_featured')} title="Featured"><Star size={15} /></button>
+                    <button className={`admin-toggle ${product.is_bestseller ? 'on' : ''}`} onClick={() => handleToggle(product.id, 'is_bestseller')} title="Bestseller"><Sparkles size={15} /></button>
+                    <button className="admin-toggle on" onClick={() => handleToggleNewLaunch(product)} title="Move back to Current Shop"><Zap size={15} /></button>
+                    <button className={`admin-toggle ${product.is_upcoming ? 'on' : ''}`} onClick={() => handleToggleUpcoming(product)} title="Move to Upcoming Candles"><Clock size={15} /></button>
                   </div>
                   <div className="admin-row-actions">
                     <button className="admin-action edit" onClick={() => setEditingProduct(product)}><Pencil size={16} /></button>
@@ -4050,6 +4391,76 @@ function AdminPanel({
                 </div>
               </div>
             </div>
+
+            {/* 10. Newly Launched Page & Pop-up */}
+            <div className="cms-card">
+              <div className="cms-card-header">
+                <h4>10. Newly Launched Page &amp; Website Pop-up</h4>
+                <span>Headings &amp; pop-up copy for Newly Launched Candles</span>
+              </div>
+              <div className="cms-row-2">
+                <div className="cms-field">
+                  <label>New Launch Hero Eyebrow</label>
+                  <input
+                    type="text"
+                    value={cmsForm.newLaunchHeroEyebrow}
+                    onChange={(e) => setCmsForm({ ...cmsForm, newLaunchHeroEyebrow: e.target.value })}
+                  />
+                </div>
+                <div className="cms-field">
+                  <label>New Launch Hero Title</label>
+                  <input
+                    type="text"
+                    value={cmsForm.newLaunchHeroTitle}
+                    onChange={(e) => setCmsForm({ ...cmsForm, newLaunchHeroTitle: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="cms-field">
+                <label>New Launch Hero Description</label>
+                <textarea
+                  rows={2}
+                  value={cmsForm.newLaunchHeroText}
+                  onChange={(e) => setCmsForm({ ...cmsForm, newLaunchHeroText: e.target.value })}
+                />
+              </div>
+              <div className="cms-row-2">
+                <div className="cms-field">
+                  <label>New Launch Shop Kicker</label>
+                  <input
+                    type="text"
+                    value={cmsForm.newLaunchShopKicker}
+                    onChange={(e) => setCmsForm({ ...cmsForm, newLaunchShopKicker: e.target.value })}
+                  />
+                </div>
+                <div className="cms-field">
+                  <label>New Launch Shop Heading</label>
+                  <input
+                    type="text"
+                    value={cmsForm.newLaunchShopTitle}
+                    onChange={(e) => setCmsForm({ ...cmsForm, newLaunchShopTitle: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="cms-row-2">
+                <div className="cms-field">
+                  <label>Pop-up Modal Title</label>
+                  <input
+                    type="text"
+                    value={cmsForm.newLaunchPopupTitle}
+                    onChange={(e) => setCmsForm({ ...cmsForm, newLaunchPopupTitle: e.target.value })}
+                  />
+                </div>
+                <div className="cms-field">
+                  <label>Pop-up Modal Message</label>
+                  <input
+                    type="text"
+                    value={cmsForm.newLaunchPopupText}
+                    onChange={(e) => setCmsForm({ ...cmsForm, newLaunchPopupText: e.target.value })}
+                  />
+                </div>
+              </div>
+            </div>
           </div>
 
           <div className="admin-cms-bottom-bar">
@@ -4064,18 +4475,20 @@ function AdminPanel({
       )}
     </div>
 
-    {(editingProduct || isAdding || isAddingCombo || isAddingUpcoming) && (
+    {(editingProduct || isAdding || isAddingCombo || isAddingUpcoming || isAddingNewLaunch) && (
       <ProductEditForm
         product={editingProduct}
         isComboInitial={isAddingCombo}
         isUpcomingInitial={isAddingUpcoming}
+        isNewLaunchInitial={isAddingNewLaunch}
         availableProducts={products}
-        onClose={() => { setEditingProduct(null); setIsAdding(false); setIsAddingCombo(false); setIsAddingUpcoming(false); }}
+        onClose={() => { setEditingProduct(null); setIsAdding(false); setIsAddingCombo(false); setIsAddingUpcoming(false); setIsAddingNewLaunch(false); }}
         onSaved={() => {
           setEditingProduct(null);
           setIsAdding(false);
           setIsAddingCombo(false);
           setIsAddingUpcoming(false);
+          setIsAddingNewLaunch(false);
           void loadProducts();
           void onProductsUpdated?.();
         }}
@@ -4310,6 +4723,7 @@ function ProductEditForm({
   product,
   isComboInitial = false,
   isUpcomingInitial = false,
+  isNewLaunchInitial = false,
   availableProducts = [],
   onClose,
   onSaved,
@@ -4318,6 +4732,7 @@ function ProductEditForm({
   product: Product | null;
   isComboInitial?: boolean;
   isUpcomingInitial?: boolean;
+  isNewLaunchInitial?: boolean;
   availableProducts?: Product[];
   onClose: () => void;
   onSaved: () => void;
@@ -4354,6 +4769,7 @@ function ProductEditForm({
     is_bestseller: product?.is_bestseller ?? false,
     is_published: product?.is_published ?? true,
     is_upcoming: product?.is_upcoming ?? isUpcomingInitial,
+    is_new_launch: product?.is_new_launch ?? isNewLaunchInitial,
   });
 
   // Combo builder items state
@@ -4657,6 +5073,7 @@ function ProductEditForm({
       is_bestseller: form.is_bestseller,
       is_published: form.is_published,
       is_upcoming: form.is_upcoming,
+      is_new_launch: form.is_new_launch,
     };
 
     try {
@@ -4667,6 +5084,7 @@ function ProductEditForm({
       // ignore
     }
     setProductUpcomingFlag(newProductRecord.id, form.is_upcoming);
+    setProductNewLaunchFlag(newProductRecord.id, form.is_new_launch);
 
     try {
       let error;
@@ -5041,7 +5459,8 @@ function ProductEditForm({
           <label className="edit-checkbox"><input type="checkbox" checked={form.is_published} onChange={(e) => update('is_published', e.target.checked)} /> Published</label>
           <label className="edit-checkbox"><input type="checkbox" checked={form.is_featured} onChange={(e) => update('is_featured', e.target.checked)} /> Featured</label>
           <label className="edit-checkbox"><input type="checkbox" checked={form.is_bestseller} onChange={(e) => update('is_bestseller', e.target.checked)} /> Bestseller</label>
-          <label className="edit-checkbox edit-checkbox-upcoming"><input type="checkbox" checked={form.is_upcoming} onChange={(e) => update('is_upcoming', e.target.checked)} /> Upcoming Candle (Show on Upcoming page)</label>
+          <label className="edit-checkbox edit-checkbox-new-launch"><input type="checkbox" checked={form.is_new_launch} onChange={(e) => { update('is_new_launch', e.target.checked); if (e.target.checked) update('is_upcoming', false); }} /> Newly Launched (Show on Newly Launched page &amp; pop-up)</label>
+          <label className="edit-checkbox edit-checkbox-upcoming"><input type="checkbox" checked={form.is_upcoming} onChange={(e) => { update('is_upcoming', e.target.checked); if (e.target.checked) update('is_new_launch', false); }} /> Upcoming Candle (Show on Upcoming page)</label>
         </div>
 
         <div className="edit-form-actions">
