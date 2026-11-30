@@ -793,17 +793,27 @@ function App() {
     setActivePage(page);
     setActiveCategory('all');
     try {
-      window.location.hash = page === 'upcoming' ? '#upcoming' : '#top';
+      const targetHash = scrollTargetId ? `#${scrollTargetId}` : page === 'upcoming' ? '#upcoming' : '#top';
+      window.history.replaceState(null, '', targetHash);
     } catch {
       // ignore
     }
     window.setTimeout(() => {
       if (scrollTargetId) {
-        document.getElementById(scrollTargetId)?.scrollIntoView({ behavior: 'smooth' });
+        const el = document.getElementById(scrollTargetId);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
       } else {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
-    }, 40);
+    }, 80);
+  };
+  const goToCollection = (col: CustomCollection) => {
+    const hasHomeProducts = products.some((p) => !p.is_upcoming && p.is_published !== false && col.productIds.includes(p.id));
+    const hasUpcomingProducts = products.some((p) => p.is_upcoming && p.is_published !== false && col.productIds.includes(p.id));
+    const targetPage: 'home' | 'upcoming' = !hasHomeProducts && hasUpcomingProducts ? 'upcoming' : 'home';
+    switchPage(targetPage, `collection-${col.slug}`);
   };
   const navigate = (id: string) => {
     setIsMenuOpen(false);
@@ -833,7 +843,9 @@ function App() {
   }
 
   const isUpcomingPage = activePage === 'upcoming';
-  const publishedCollections = customCollections.filter((c) => c.is_published);
+  const publishedCollections = customCollections.filter(
+    (c) => c.is_published && products.some((p) => p.is_published !== false && c.productIds.includes(p.id))
+  );
 
   return (
     <div className="app-shell">
@@ -843,16 +855,20 @@ function App() {
             {[0, 1, 2, 3].map((dupIdx) => (
               <div className="collection-marquee-group" key={dupIdx} aria-hidden={dupIdx > 0}>
                 {publishedCollections.map((col) => (
-                  <button
+                  <a
                     key={`${dupIdx}-${col.id}`}
-                    type="button"
+                    href={`#collection-${col.slug}`}
                     className="collection-marquee-item"
-                    onClick={() => switchPage('home', `collection-${col.slug}`)}
-                    title={col.description}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      goToCollection(col);
+                    }}
+                    title={`View ${col.name} collection`}
                   >
                     <Sparkles size={12} />
                     <span>{col.name}</span>
-                  </button>
+                    <ArrowRight size={11} />
+                  </a>
                 ))}
               </div>
             ))}

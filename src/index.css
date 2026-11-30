@@ -6113,18 +6113,21 @@ input, textarea, select {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: transparent;
-  border: none;
-  padding: 2px 6px;
+  background: rgba(255, 255, 255, 0.65);
+  border: 1px solid rgba(200, 149, 109, 0.35);
+  border-radius: 999px;
+  padding: 4px 12px;
   font-family: var(--font-sans);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--charcoal);
+  text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
-  transition: color 0.2s ease;
+  touch-action: manipulation;
+  transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
 }
 
 .collection-marquee-item svg {
@@ -6133,6 +6136,13 @@ input, textarea, select {
 
 .collection-marquee-item:hover {
   color: var(--amber-dark);
+  background: var(--white);
+  border-color: var(--amber);
+  transform: translateY(-1px);
+}
+
+.custom-collection-section {
+  scroll-margin-top: 90px;
 }
 
 @keyframes marqueeLeftToRight {
