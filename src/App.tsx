@@ -678,6 +678,19 @@ function App() {
   };
 
   useEffect(() => {
+    try {
+      if (!localStorage.getItem('sahyadri_v3_clean_reset')) {
+        localStorage.removeItem('sahyadri_custom_products');
+        localStorage.removeItem('sahyadri_custom_collections');
+        localStorage.removeItem('sahyadri_custom_collections_v2');
+        localStorage.removeItem('sahyadri_upcoming_ids');
+        localStorage.removeItem('sahyadri_new_launch_ids');
+        localStorage.setItem('sahyadri_v3_clean_reset', '1');
+      }
+    } catch {
+      // ignore
+    }
+
     let isMounted = true;
     const initProducts = async () => {
       const prods = await fetchAllProducts();
@@ -1099,11 +1112,16 @@ function App() {
                 <span className="page-pattern-badge"><Video size={14} /> {siteContent.tutorialHeroEyebrow}</span>
                 <h1>{siteContent.tutorialHeroTitle}</h1>
                 <p>{siteContent.tutorialHeroText}</p>
+                <div className="page-pattern-highlights">
+                  <span>Wick Trimming</span>
+                  <span>First-Burn Care</span>
+                  <span>Hand-Pouring Process</span>
+                </div>
                 <div className="page-pattern-actions">
-                  <button className="button button-dark" onClick={scrollToShop}>
+                  <button className="button button-light" onClick={scrollToShop}>
                     Watch video guides <Play size={16} />
                   </button>
-                  <button className="button button-outline" onClick={() => switchPage('home', 'shop')}>
+                  <button className="button button-banner-ghost" onClick={() => switchPage('home', 'shop')}>
                     Back to shop <ArrowRight size={16} />
                   </button>
                 </div>
@@ -1186,11 +1204,16 @@ function App() {
                 <span className="page-pattern-badge"><Clock size={14} /> {siteContent.upcomingHeroEyebrow}</span>
                 <h1>{siteContent.upcomingHeroTitle}</h1>
                 <p>{siteContent.upcomingHeroText}</p>
+                <div className="page-pattern-highlights">
+                  <span>Small-Batch Curing</span>
+                  <span>Early Preview</span>
+                  <span>{upcomingCount} Upcoming Releases</span>
+                </div>
                 <div className="page-pattern-actions">
-                  <button className="button button-dark" onClick={scrollToShop}>
+                  <button className="button button-light" onClick={scrollToShop}>
                     Explore upcoming candles <ArrowRight size={16} />
                   </button>
-                  <button className="button button-outline" onClick={() => switchPage('home', 'shop')}>
+                  <button className="button button-banner-ghost" onClick={() => switchPage('home', 'shop')}>
                     Back to shop <ArrowRight size={16} />
                   </button>
                 </div>

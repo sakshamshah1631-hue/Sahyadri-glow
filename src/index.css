@@ -4286,14 +4286,35 @@ input, textarea, select {
 }
 
 /* Mobile Nav User Styling */
-.mobile-user-card {
-  padding: 12px 16px;
-  background: var(--sand);
-  border-radius: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 12px;
+.mobile-user-card,
+.mobile-signin-btn {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .mobile-user-card {
+    padding: 12px 16px;
+    background: var(--sand);
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 12px;
+  }
+
+  .mobile-signin-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border-radius: 10px;
+    background: var(--charcoal);
+    color: var(--cream);
+    font-size: 0.85rem;
+    font-weight: 500;
+    cursor: pointer;
+    margin-top: 12px;
+  }
 }
 
 .mobile-user-details {
@@ -4324,20 +4345,6 @@ input, textarea, select {
   color: #c53030;
   font-size: 0.75rem;
   cursor: pointer;
-}
-
-.mobile-signin-btn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 16px;
-  border-radius: 10px;
-  background: var(--charcoal);
-  color: var(--cream);
-  font-size: 0.85rem;
-  font-weight: 500;
-  cursor: pointer;
-  margin-top: 12px;
 }
 
 /* ==========================================================================
@@ -5959,18 +5966,20 @@ input, textarea, select {
 .main-nav button.nav-active {
   color: var(--amber-dark);
   font-weight: 600;
+  background: rgba(200, 149, 109, 0.14);
+  padding: 7px 14px;
+  border-radius: 999px;
   position: relative;
 }
 
 .main-nav button.nav-active::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -4px;
-  height: 2px;
-  background: var(--amber);
-  border-radius: 2px;
+  display: none;
+}
+
+.main-nav button:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 3px;
+  border-radius: 999px;
 }
 
 .nav-upcoming-btn {
@@ -6957,35 +6966,48 @@ body,
 
 
 /* ==========================================================================
-   IDENTICAL PATTERNED DEDICATED PAGES (UPCOMING CANDLES & TUTORIALS)
+   DISTINCT VISUAL IDENTITY & PATTERNS FOR EVERY PAGE
    ========================================================================== */
+.hero-section {
+  background-image: radial-gradient(rgba(200, 149, 109, 0.12) 1px, transparent 1px);
+  background-size: 26px 26px;
+  border-radius: 20px;
+  margin-top: 12px;
+}
+
 .page-pattern-banner {
   position: relative;
-  padding: 64px 24px 52px;
-  border-bottom: 1px solid var(--line);
+  padding: 74px 24px 62px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   text-align: center;
   overflow: hidden;
+  color: var(--cream);
 }
 
 .page-pattern-banner.pattern-upcoming {
-  background-color: var(--ivory);
+  background-color: #251e1a;
   background-image:
-    radial-gradient(rgba(200, 149, 109, 0.24) 1.3px, transparent 1.3px),
-    radial-gradient(circle at 50% 0%, rgba(200, 149, 109, 0.16), transparent 68%);
-  background-size: 22px 22px, 100% 100%;
+    repeating-linear-gradient(
+      135deg,
+      rgba(200, 149, 109, 0.07) 0px,
+      rgba(200, 149, 109, 0.07) 1px,
+      transparent 1px,
+      transparent 18px
+    ),
+    radial-gradient(circle at 50% 0%, rgba(200, 149, 109, 0.25), transparent 68%);
 }
 
 .page-pattern-banner.pattern-tutorials {
-  background-color: var(--cream);
+  background-color: #1f2b22;
   background-image:
-    linear-gradient(to right, rgba(43, 37, 32, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(43, 37, 32, 0.045) 1px, transparent 1px),
-    radial-gradient(circle at 50% 100%, rgba(139, 154, 122, 0.14), transparent 65%);
-  background-size: 32px 32px, 32px 32px, 100% 100%;
+    radial-gradient(rgba(221, 232, 218, 0.14) 1.2px, transparent 1.2px),
+    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    radial-gradient(circle at 50% 100%, rgba(139, 154, 122, 0.28), transparent 68%);
+  background-size: 24px 24px, 48px 48px, 100% 100%;
 }
 
 .page-pattern-inner {
-  max-width: 720px;
+  max-width: 740px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -6997,31 +7019,64 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 6px 14px;
+  padding: 6px 15px;
   border-radius: 999px;
-  background: var(--white);
-  border: 1px solid var(--line);
-  color: var(--amber-dark);
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: var(--amber-light);
   font-size: 0.76rem;
   font-weight: 600;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  box-shadow: var(--shadow-sm);
+  backdrop-filter: blur(6px);
+}
+
+.pattern-tutorials .page-pattern-badge {
+  color: #cfe0c8;
 }
 
 .page-pattern-inner h1 {
   font-family: var(--font-serif);
-  font-size: clamp(2rem, 4.4vw, 3.2rem);
+  font-size: clamp(2.1rem, 4.6vw, 3.35rem);
   font-weight: 500;
-  line-height: 1.12;
-  color: var(--charcoal);
+  line-height: 1.1;
+  color: var(--cream);
 }
 
 .page-pattern-inner p {
-  color: var(--mocha);
-  font-size: 1.02rem;
+  color: rgba(247, 243, 238, 0.82);
+  font-size: 1.03rem;
   line-height: 1.65;
-  max-width: 580px;
+  max-width: 590px;
+}
+
+.page-pattern-highlights {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin: 4px 0;
+}
+
+.page-pattern-highlights span {
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  letter-spacing: 0.05em;
+  color: rgba(247, 243, 238, 0.9);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.button-banner-ghost {
+  background: transparent;
+  color: var(--cream);
+  border: 1px solid rgba(247, 243, 238, 0.42);
+}
+
+.button-banner-ghost:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: var(--cream);
 }
 
 .page-pattern-actions {
