@@ -108,6 +108,7 @@ export type CustomCollection = {
   slug: string;
   tagline?: string;
   description: string;
+  image_url?: string;
   productIds: string[];
   is_published: boolean;
 };
@@ -321,6 +322,17 @@ function parseVideoEmbed(url: string): { type: 'youtube' | 'vimeo' | 'video'; sr
   return { type: 'video', src: trimmed };
 }
 
+const MAX_PRODUCT_MEDIA = 8;
+
+function isVideoMedia(src: string): boolean {
+  const trimmed = (src || '').trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('data:video/')) return true;
+  if (/\.(mp4|webm|mov|m4v|ogg)(\?.*)?$/i.test(trimmed)) return true;
+  const parsed = parseVideoEmbed(trimmed);
+  return parsed.type === 'youtube' || parsed.type === 'vimeo';
+}
+
 function getOrCreateNumericId(email: string): string {
   try {
     const raw = localStorage.getItem('sahyadri_user_numeric_ids');
@@ -507,6 +519,12 @@ function App() {
     try { return JSON.parse(localStorage.getItem('sahyadri-cart') ?? '[]') as CartItem[]; } catch { return []; }
   });
   const [activeCategory, setActiveCategory] = useState<'all' | 'single' | 'blend'>('all');
+  const [selectedCollectionSlug, setSelectedCollectionSlug] = useState<string | null>(() => {
+    if (typeof window !== 'undefined' && window.location.hash.startsWith('#collection-')) {
+      return window.location.hash.replace('#collection-', '') || null;
+    }
+    return null;
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isCartOpen, setIsCartOpen] = useState(false);
@@ -705,6 +723,9 @@ function App() {
         setActivePage('upcoming');
       } else if (window.location.hash === '#tutorials') {
         setActivePage('tutorials');
+      } else if (window.location.hash.startsWith('#collection-')) {
+        setActivePage('home');
+        setSelectedCollectionSlug(window.location.hash.replace('#collection-', '') || null);
       } else if (window.location.hash === '#top' || window.location.hash === '') {
         setActivePage('home');
       }
@@ -770,8 +791,6 @@ function App() {
     return matchesCategory && matchesSearch;
   }), [activeCategory, pageProducts, searchQuery]);
 
-  const featuredProducts = pageProducts.filter((product) => product.is_featured).slice(0, 4);
-  const bestsellers = pageProducts.filter((product) => product.is_bestseller).slice(0, 3);
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
   const cartTotal = cart.reduce((sum, item) => sum + (item.sale_price_inr ?? item.price_inr ?? 0) * item.quantity, 0);
 
@@ -893,11 +912,16 @@ function App() {
     );
   };
   const scrollToShop = () => document.getElementById('shop')?.scrollIntoView({ behavior: 'smooth' });
-  const switchPage = (page: 'home' | 'upcoming' | 'tutorials', scrollTargetId?: string) => {
+  const switchPage = (page: 'home' | 'upcoming' | 'tutorials', scrollTargetId?: string, folderSlug?: string | null) => {
     setIsMenuOpen(false);
     setActivePage(page);
     setActiveCategory('all');
     setTutorialCategory('all');
+    if (folderSlug !== undefined) {
+      setSelectedCollectionSlug(folderSlug);
+    } else if (!scrollTargetId || !scrollTargetId.startsWith('collection-')) {
+      setSelectedCollectionSlug(null);
+    }
     try {
       const targetHash = scrollTargetId
         ? `#${scrollTargetId}`
@@ -924,8 +948,11 @@ function App() {
   const goToCollection = (col: CustomCollection) => {
     const hasHomeProducts = products.some((p) => !p.is_upcoming && p.is_published !== false && col.productIds.includes(p.id));
     const hasUpcomingProducts = products.some((p) => p.is_upcoming && p.is_published !== false && col.productIds.includes(p.id));
-    const targetPage: 'home' | 'upcoming' = !hasHomeProducts && hasUpcomingProducts ? 'upcoming' : 'home';
-    switchPage(targetPage, `collection-${col.slug}`);
+    if (!hasHomeProducts && hasUpcomingProducts) {
+      switchPage('upcoming', `collection-${col.slug}`, null);
+      return;
+    }
+    switchPage('home', 'shop', col.slug);
   };
   const navigate = (id: string) => {
     setIsMenuOpen(false);
@@ -968,9 +995,7 @@ function App() {
       t.description.toLowerCase().includes(searchQuery.toLowerCase());
     return matchesCat && matchesSearch;
   });
-  const publishedCollections = customCollections.filter(
-    (c) => c.is_published && products.some((p) => p.is_published !== false && c.productIds.includes(p.id))
-  );
+  const publishedCollections = customCollections.filter((c) => c.is_published);
 
   return (
     <div className="app-shell">
@@ -1326,127 +1351,220 @@ function App() {
         </section>
 
         <section id="shop" className="shop-section section-padding">
-          <div className="shop-heading">
-            <div>
-              <div className="section-kicker">{siteContent.shopKicker}</div>
-              <h2>{siteContent.shopTitle}</h2>
-            </div>
-            <button className="round-arrow" onClick={scrollToShop} aria-label="Scroll to shop collection"><ArrowRight size={18} /></button>
-          </div>
-          <div className="filter-row">
-            <div className="filter-tabs">
-              <button className={activeCategory === 'all' ? 'active' : ''} onClick={() => setActiveCategory('all')}>
-                All candles
-              </button>
-              <button className={activeCategory === 'single' ? 'active' : ''} onClick={() => setActiveCategory('single')}>Single fragrances</button>
-              <button className={activeCategory === 'blend' ? 'active' : ''} onClick={() => setActiveCategory('blend')}>Signature blends</button>
-              {customCollections.filter((c) => c.is_published && pageProducts.some((p) => c.productIds.includes(p.id))).map((col) => (
-                <button
-                  key={col.id}
-                  onClick={() => {
-                    const el = document.getElementById(`collection-${col.slug}`);
-                    if (el) el.scrollIntoView({ behavior: 'smooth' });
-                  }}
-                  title={col.description}
-                >
-                  ✨ {col.name}
-                </button>
-              ))}
-            </div>
-            <span className="product-count">{isLoading ? 'Loading collection...' : `${filteredProducts.length} fragrances`}</span>
-          </div>
-          {loadError && <p className="catalog-note">{loadError}</p>}
-          {filteredProducts.length === 0 && !isLoading ? (
-            <div className="upcoming-empty-state">
-              <Package size={36} />
-              <h3>
-                {searchQuery.trim()
-                  ? 'No fragrances matched your search'
-                  : 'Our brand new collection is being curated'}
-              </h3>
-              <p>
-                {searchQuery.trim()
-                  ? 'Try clearing your search or switching fragrance categories.'
-                  : 'Handcrafted candles added from the Owner Panel will appear right here.'}
-              </p>
-            </div>
-          ) : (
-            <div className="product-grid">{filteredProducts.map((product) => <ProductCard key={product.id} product={product} onSelect={setSelectedProduct} onAdd={addToCart} />)}</div>
-          )}
-        </section>
+          {(() => {
+            const publishedHomeFolders = customCollections.filter((col) => col.is_published);
+            const openFolder = selectedCollectionSlug
+              ? publishedHomeFolders.find((col) => col.slug === selectedCollectionSlug) ?? null
+              : null;
 
-        {/* Dynamic Collections added via Admin Panel */}
-        {customCollections.filter((c) => c.is_published).map((col, idx) => {
-          const colProducts = pageProducts.filter((p) => col.productIds.includes(p.id));
-          if (colProducts.length === 0) return null;
-          return (
-            <section
-              key={col.id}
-              id={`collection-${col.slug}`}
-              className="custom-collection-section section-padding"
-            >
-              <div className="collection-heading">
-                <div className="section-kicker">
-                  <span>Collection {String(idx + 1).padStart(2, '0')} /</span> {col.tagline || 'Curated Series'}
+            if (openFolder) {
+              const folderProductsAll = pageProducts.filter((p) => openFolder.productIds.includes(p.id));
+              const folderVisibleProducts = folderProductsAll.filter((product) => {
+                const matchesCategory = activeCategory === 'all' || product.category === activeCategory;
+                const matchesSearch =
+                  !searchQuery.trim() ||
+                  product.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                  product.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                  (product.fragrance && product.fragrance.toLowerCase().includes(searchQuery.toLowerCase()));
+                return matchesCategory && matchesSearch;
+              });
+
+              const firstPhoto = folderProductsAll
+                .map((p) => getProductImages(p).find((src) => !isVideoMedia(src)))
+                .find(Boolean);
+              const folderBannerPhoto = openFolder.image_url || firstPhoto;
+
+              return (
+                <div className="collection-folder-open-view">
+                  <div className="collection-open-topbar">
+                    <button
+                      type="button"
+                      className="folder-back-btn"
+                      onClick={() => {
+                        setSelectedCollectionSlug(null);
+                        setActiveCategory('all');
+                        try {
+                          window.history.replaceState(null, '', '#shop');
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                    >
+                      <ChevronLeft size={16} /> Back to Collection Folders
+                    </button>
+                    <span className="product-count">
+                      {folderVisibleProducts.length}{' '}
+                      {folderVisibleProducts.length === 1 ? 'candle / combo' : 'candles & combos'}
+                    </span>
+                  </div>
+
+                  <div className="collection-open-header">
+                    {folderBannerPhoto && (
+                      <div className="collection-open-cover">
+                        <img src={folderBannerPhoto} alt={openFolder.name} />
+                      </div>
+                    )}
+                    <div className="collection-open-meta">
+                      <div className="section-kicker">{openFolder.tagline || 'Collection Folder'}</div>
+                      <h2>{openFolder.name}</h2>
+                      <p>{openFolder.description}</p>
+                    </div>
+                  </div>
+
+                  {folderProductsAll.length > 0 && (
+                    <div className="filter-row">
+                      <div className="filter-tabs">
+                        <button className={activeCategory === 'all' ? 'active' : ''} onClick={() => setActiveCategory('all')}>
+                          All in folder
+                        </button>
+                        <button className={activeCategory === 'single' ? 'active' : ''} onClick={() => setActiveCategory('single')}>
+                          Single fragrances
+                        </button>
+                        <button className={activeCategory === 'blend' ? 'active' : ''} onClick={() => setActiveCategory('blend')}>
+                          Blends &amp; Combos
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {folderVisibleProducts.length === 0 ? (
+                    <div className="upcoming-empty-state">
+                      <Package size={36} />
+                      <h3>
+                        {searchQuery.trim()
+                          ? 'No matching items inside this collection'
+                          : 'Candles are being added to this collection'}
+                      </h3>
+                      <p>
+                        {searchQuery.trim()
+                          ? 'Try clearing your search or switching category tabs.'
+                          : 'Selective candles and combo packs assigned to this folder will appear here.'}
+                      </p>
+                      <button
+                        type="button"
+                        className="button button-dark"
+                        onClick={() => {
+                          setSelectedCollectionSlug(null);
+                          setActiveCategory('all');
+                        }}
+                      >
+                        <ChevronLeft size={16} /> View all collection folders
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="product-grid">
+                      {folderVisibleProducts.map((product) => (
+                        <ProductCard key={product.id} product={product} onSelect={setSelectedProduct} onAdd={addToCart} />
+                      ))}
+                    </div>
+                  )}
                 </div>
-                <h2>{col.name}</h2>
-                {col.description && <p className="collection-desc">{col.description}</p>}
-              </div>
-              <div className="product-grid">
-                {colProducts.map((product) => (
-                  <ProductCard
-                    key={product.id}
-                    product={product}
-                    onSelect={setSelectedProduct}
-                    onAdd={addToCart}
-                  />
-                ))}
-              </div>
-            </section>
-          );
-        })}
+              );
+            }
 
-        <section className="blend-section section-padding">
-          <div className="blend-heading"><div className="section-kicker">{siteContent.blendKicker}</div><h2>{siteContent.blendTitle}</h2><p>{siteContent.blendText}</p></div>
-          <div className="blend-feature">
-            <img
-              src={(featuredProducts[0] ?? pageProducts[0])?.image_url || 'https://images.pexels.com/photos/6101288/pexels-photo-6101288.jpeg?auto=compress&cs=tinysrgb&h=650&w=940'}
-              alt="Sahyadri Glow signature candle blend"
-              width="650"
-              height="500"
-              loading="lazy"
-              decoding="async"
-            />
-            <div className="blend-card">
-              <p className="eyebrow">{siteContent.blendCardEyebrow}</p>
-              <h3>{siteContent.blendCardTitle}</h3>
-              <p>{siteContent.blendCardText}</p>
-              <div className="blend-actions">
-                {(featuredProducts[0] ?? pageProducts[0]) ? (
-                  <button className="button button-light" onClick={() => addToCart(featuredProducts[0] ?? pageProducts[0])}>
-                    Discover the blend <ArrowRight size={16} />
-                  </button>
+            const q = searchQuery.trim().toLowerCase();
+            const matchingFolders = publishedHomeFolders.filter((col) => {
+              if (!q) return true;
+              const matchesMeta =
+                col.name.toLowerCase().includes(q) ||
+                (col.tagline && col.tagline.toLowerCase().includes(q)) ||
+                col.description.toLowerCase().includes(q);
+              if (matchesMeta) return true;
+              return pageProducts
+                .filter((p) => col.productIds.includes(p.id))
+                .some(
+                  (p) =>
+                    p.name.toLowerCase().includes(q) ||
+                    (p.fragrance && p.fragrance.toLowerCase().includes(q))
+                );
+            });
+
+            return (
+              <>
+                <div className="shop-heading">
+                  <div>
+                    <div className="section-kicker">{siteContent.shopKicker}</div>
+                    <h2>Explore Our Collection Folders</h2>
+                    <p className="shop-folder-subtitle">
+                      Select any curated collection folder below to view its handcrafted candles and gift combos.
+                    </p>
+                  </div>
+                  <span className="product-count">
+                    {matchingFolders.length} {matchingFolders.length === 1 ? 'collection folder' : 'collection folders'}
+                  </span>
+                </div>
+
+                {loadError && <p className="catalog-note">{loadError}</p>}
+
+                {matchingFolders.length === 0 ? (
+                  <div className="upcoming-empty-state">
+                    <FolderHeart size={38} />
+                    <h3>
+                      {q ? 'No collection folders matched your search' : 'Collection folders are being curated'}
+                    </h3>
+                    <p>
+                      {q
+                        ? 'Try another keyword or clear your search to view all collection folders.'
+                        : 'Create collection folders in the Owner Panel to showcase your handcrafted candles & combo sets here.'}
+                    </p>
+                  </div>
                 ) : (
-                  <button className="button button-light" onClick={() => navigate('contact')}>
-                    Get notified <ArrowRight size={16} />
-                  </button>
-                )}
-                {pageProducts.length > 0 && (
-                  <button className="text-button blend-custom-button" onClick={() => setIsCustomBoxOpen(true)}>
-                    Customise your box <ArrowRight size={16} />
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        </section>
+                  <div className="collection-folders-grid">
+                    {matchingFolders.map((col, idx) => {
+                      const folderProds = pageProducts.filter((p) => col.productIds.includes(p.id));
+                      const firstPhoto = folderProds
+                        .map((p) => getProductImages(p).find((src) => !isVideoMedia(src)))
+                        .find(Boolean);
+                      const coverSrc = col.image_url || firstPhoto;
 
-        {bestsellers.length > 0 && (
-          <section className="bestseller-section section-padding">
-            <div className="shop-heading"><div><div className="section-kicker">{siteContent.bestsellerKicker}</div><h2>{siteContent.bestsellerTitle}</h2></div><button className="text-button" onClick={scrollToShop}>View all <ArrowRight size={16} /></button></div>
-            <div className="mini-grid">{bestsellers.map((product) => <ProductCard key={product.id} product={product} onSelect={setSelectedProduct} onAdd={addToCart} compact />)}</div>
-          </section>
-        )}
+                      return (
+                        <button
+                          key={col.id}
+                          type="button"
+                          id={`collection-${col.slug}`}
+                          className="collection-folder-card"
+                          onClick={() => {
+                            setSelectedCollectionSlug(col.slug);
+                            setActiveCategory('all');
+                            try {
+                              window.history.replaceState(null, '', `#collection-${col.slug}`);
+                            } catch {
+                              // ignore
+                            }
+                            scrollToShop();
+                          }}
+                        >
+                          <div className="collection-folder-tab">
+                            <span>Folder {String(idx + 1).padStart(2, '0')}</span>
+                            <span>{folderProds.length} {folderProds.length === 1 ? 'item' : 'items'}</span>
+                          </div>
+                          <div className="collection-folder-cover">
+                            {coverSrc ? (
+                              <img src={coverSrc} alt={col.name} loading="lazy" decoding="async" />
+                            ) : (
+                              <div className="collection-folder-placeholder">
+                                <FolderHeart size={40} />
+                                <span>{col.name}</span>
+                              </div>
+                            )}
+                          </div>
+                          <div className="collection-folder-body">
+                            {col.tagline && <span className="collection-folder-tagline">{col.tagline}</span>}
+                            <h3>{col.name}</h3>
+                            <p>{col.description}</p>
+                            <span className="collection-folder-cta">
+                              Open collection folder <ArrowRight size={15} />
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            );
+          })()}
+        </section>
 
         <section id="story" className="story-section section-padding">
           <div className="story-art"><img src={STORY_LOGO} alt="Sahyadri Glow Handcrafted Candle Emblem" width="300" height="300" loading="lazy" decoding="async" /></div>
@@ -1668,11 +1786,26 @@ function ProductCard({ product, onSelect, onAdd, compact = false }: { product: P
   const { realPrice, salePrice } = getProductPricing(product);
   const images = getProductImages(product);
   const [activeImgIndex, setActiveImgIndex] = useState(0);
+  const safeIdx = activeImgIndex < images.length ? activeImgIndex : 0;
+  const currentMedia = images[safeIdx] ?? images[0];
+  const currentIsVideo = isVideoMedia(currentMedia);
+  const currentEmbed = currentIsVideo ? parseVideoEmbed(currentMedia) : null;
 
   return <article className={`product-card ${compact ? 'compact' : ''}`}>
     <div className="product-image-container">
       <button className="product-image" onClick={() => onSelect(product)} aria-label={`View details for ${product.name} scented candle`}>
-        <img src={images[activeImgIndex] ?? images[0]} alt={`Sahyadri Glow ${product.name} candle`} width="470" height="325" loading="lazy" decoding="async" />
+        {currentIsVideo ? (
+          currentEmbed && currentEmbed.type !== 'video' ? (
+            <div className="card-video-placeholder">
+              <Play size={30} />
+              <span>{currentEmbed.type === 'youtube' ? 'YouTube Video' : 'Vimeo Video'}</span>
+            </div>
+          ) : (
+            <video src={currentMedia} muted playsInline loop autoPlay preload="metadata" />
+          )
+        ) : (
+          <img src={currentMedia} alt={`Sahyadri Glow ${product.name} candle`} width="470" height="325" loading="lazy" decoding="async" />
+        )}
         <span className={`product-tag ${product.is_upcoming ? 'upcoming-tag' : ''}`}>
           {product.is_upcoming
             ? `Upcoming · ${product.category === 'blend' ? 'Blend' : 'Preview'}`
@@ -1682,6 +1815,11 @@ function ProductCard({ product, onSelect, onAdd, compact = false }: { product: P
             ? 'Bestseller'
             : 'Single note'}
         </span>
+        {currentIsVideo && (
+          <span className="card-video-pill">
+            <Play size={11} /> Video
+          </span>
+        )}
         <span className="quick-view">Quick view <ArrowRight size={14} /></span>
       </button>
 
@@ -1838,28 +1976,56 @@ function ProductModal({ product, onClose, onAdd }: { product: Product; onClose: 
     <div className="product-modal meesho-style-modal" onClick={(event) => event.stopPropagation()}>
       <button className="modal-close" onClick={onClose} aria-label="Close product modal"><X size={20} /></button>
       
-      {/* Product Image Gallery with Swipe & Thumbnails */}
+      {/* Product Media Gallery (up to 8 images & videos) with Swipe & Thumbnails */}
       <div
         className="modal-gallery"
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
       >
         <div className="modal-gallery-main">
-          <img
-            src={images[currentIdx] ?? images[0]}
-            alt={`Sahyadri Glow ${product.name} scented candle`}
-            width="600"
-            height="400"
-            loading="lazy"
-            decoding="async"
-          />
+          {(() => {
+            const currentMedia = images[currentIdx] ?? images[0];
+            if (isVideoMedia(currentMedia)) {
+              const embed = parseVideoEmbed(currentMedia);
+              if (embed.type === 'youtube' || embed.type === 'vimeo') {
+                return (
+                  <iframe
+                    src={embed.src}
+                    title={`${product.name} video ${currentIdx + 1}`}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                    className="modal-gallery-iframe"
+                  />
+                );
+              }
+              return (
+                <video
+                  src={currentMedia}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="modal-gallery-video"
+                />
+              );
+            }
+            return (
+              <img
+                src={currentMedia}
+                alt={`Sahyadri Glow ${product.name} scented candle`}
+                width="600"
+                height="400"
+                loading="lazy"
+                decoding="async"
+              />
+            );
+          })()}
           {images.length > 1 && (
             <>
               <button
                 type="button"
                 className="gallery-nav-btn prev"
                 onClick={() => setCurrentIdx((prev) => (prev > 0 ? prev - 1 : images.length - 1))}
-                aria-label="Previous image"
+                aria-label="Previous media"
               >
                 <ChevronLeft size={22} />
               </button>
@@ -1867,7 +2033,7 @@ function ProductModal({ product, onClose, onAdd }: { product: Product; onClose: 
                 type="button"
                 className="gallery-nav-btn next"
                 onClick={() => setCurrentIdx((prev) => (prev < images.length - 1 ? prev + 1 : 0))}
-                aria-label="Next image"
+                aria-label="Next media"
               >
                 <ChevronRight size={22} />
               </button>
@@ -1878,19 +2044,37 @@ function ProductModal({ product, onClose, onAdd }: { product: Product; onClose: 
           )}
         </div>
 
-        {/* Thumbnail Selector (max 4 images like Meesho) */}
+        {/* Thumbnail Selector (up to 8 photos & videos) */}
         {images.length > 1 && (
           <div className="modal-thumbnails">
-            {images.map((imgUrl, idx) => (
-              <button
-                key={idx}
-                type="button"
-                className={`modal-thumb-btn ${idx === currentIdx ? 'active' : ''}`}
-                onClick={() => setCurrentIdx(idx)}
-              >
-                <img src={imgUrl} alt={`${product.name} thumb ${idx + 1}`} />
-              </button>
-            ))}
+            {images.map((mediaUrl, idx) => {
+              const isVid = isVideoMedia(mediaUrl);
+              const embed = isVid ? parseVideoEmbed(mediaUrl) : null;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  className={`modal-thumb-btn ${idx === currentIdx ? 'active' : ''}`}
+                  onClick={() => setCurrentIdx(idx)}
+                  aria-label={`View media ${idx + 1}`}
+                >
+                  {isVid ? (
+                    embed && embed.type !== 'video' ? (
+                      <div className="modal-thumb-video-icon">
+                        <Play size={16} />
+                      </div>
+                    ) : (
+                      <>
+                        <video src={mediaUrl} muted playsInline preload="metadata" />
+                        <span className="modal-thumb-play-dot"><Play size={10} /></span>
+                      </>
+                    )
+                  ) : (
+                    <img src={mediaUrl} alt={`${product.name} thumb ${idx + 1}`} />
+                  )}
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
@@ -3899,8 +4083,8 @@ function AdminPanel({
 
           <div className="admin-collections-header">
             <div>
-              <h3>Curated Collections Showcase</h3>
-              <p>Each collection extends the customer page with a dedicated showcase section, unique mood description, and exclusive product grid.</p>
+              <h3>Collection Folders Showcase</h3>
+              <p>Each collection appears as a folder on the customer store. Customise its name, cover photo, and choose which candles &amp; combos open inside it.</p>
             </div>
             <button className="button button-dark" onClick={() => setIsAddingCollection(true)}>
               <Plus size={16} /> Add Collection
@@ -3911,17 +4095,25 @@ function AdminPanel({
             {customCollections.length === 0 ? (
               <div className="admin-empty-state">
                 <FolderHeart size={40} />
-                <h4>No custom collections created yet</h4>
-                <p>Click "Add Collection" above to group your handcrafted candles into themed showcases.</p>
+                <h4>No collection folders created yet</h4>
+                <p>Click "Add Collection" above to create a collection folder with a custom photo and assign your candles &amp; combos.</p>
                 <button className="button button-dark" onClick={() => setIsAddingCollection(true)}>
                   <Plus size={16} /> Create your first collection
                 </button>
               </div>
             ) : (
               customCollections.map((col) => {
-                const colProds = (availableProducts.length > 0 ? availableProducts : products).filter((p) => col.productIds.includes(p.id));
+                const sourceProducts = products.length > 0 ? products : availableProducts;
+                const colProds = sourceProducts.filter((p) => col.productIds.includes(p.id));
+                const coverSrc = col.image_url || (colProds[0] ? getProductImages(colProds[0])[0] : '');
                 return (
                   <div className="admin-collection-card" key={col.id}>
+                    {coverSrc && (
+                      <div className="admin-col-cover-thumb">
+                        <img src={coverSrc} alt={col.name} />
+                        {col.image_url && <span className="admin-col-cover-badge">Custom cover</span>}
+                      </div>
+                    )}
                     <div className="admin-col-card-header">
                       <div>
                         <span className="admin-col-slug">#{col.slug}</span>
@@ -4736,7 +4928,7 @@ function AdminPanel({
     {(editingCollection || isAddingCollection) && (
       <CollectionEditModal
         collection={editingCollection}
-        availableProducts={availableProducts.length > 0 ? availableProducts : products}
+        availableProducts={products.length > 0 ? products : availableProducts}
         onClose={() => { setEditingCollection(null); setIsAddingCollection(false); }}
         onSave={handleSaveCollection}
         showToast={showToast}
@@ -4944,9 +5136,71 @@ function CollectionEditModal({
   const [slug, setSlug] = useState(collection?.slug ?? '');
   const [tagline, setTagline] = useState(collection?.tagline ?? '');
   const [description, setDescription] = useState(collection?.description ?? '');
+  const [imageUrl, setImageUrl] = useState(collection?.image_url ?? '');
+  const [coverUrlInput, setCoverUrlInput] = useState('');
+  const [isProcessingCover, setIsProcessingCover] = useState(false);
+  const coverFileRef = React.useRef<HTMLInputElement>(null);
   const [isPublished, setIsPublished] = useState(collection?.is_published ?? true);
   const [selectedIds, setSelectedIds] = useState<string[]>(collection?.productIds ?? []);
   const [search, setSearch] = useState('');
+
+  const handleCoverFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showToast('Please select an image file for the collection photo.');
+      return;
+    }
+    setIsProcessingCover(true);
+    try {
+      const compressed = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const rawUrl = reader.result as string;
+          const img = new Image();
+          img.onload = () => {
+            const MAX = 960;
+            let w = img.width;
+            let h = img.height;
+            if (w > MAX || h > MAX) {
+              const ratio = Math.min(MAX / w, MAX / h);
+              w = Math.round(w * ratio);
+              h = Math.round(h * ratio);
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.drawImage(img, 0, 0, w, h);
+              resolve(canvas.toDataURL('image/jpeg', 0.8));
+            } else {
+              resolve(rawUrl);
+            }
+          };
+          img.onerror = () => resolve(rawUrl);
+          img.src = rawUrl;
+        };
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(file);
+      });
+      if (compressed) {
+        setImageUrl(compressed);
+        showToast('Collection photo updated.');
+      }
+    } finally {
+      setIsProcessingCover(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleApplyCoverUrl = () => {
+    const trimmed = coverUrlInput.trim();
+    if (!trimmed) return;
+    setImageUrl(trimmed);
+    setCoverUrlInput('');
+    showToast('Collection photo URL applied.');
+  };
 
   const handleNameChange = (val: string) => {
     setName(val);
@@ -4991,6 +5245,7 @@ function CollectionEditModal({
       slug: cleanSlug || `col-${Date.now()}`,
       tagline: tagline.trim() || undefined,
       description: description.trim() || 'A curated selection of artisanal scented candles.',
+      image_url: imageUrl.trim() || undefined,
       productIds: selectedIds,
       is_published: isPublished,
     };
@@ -5010,8 +5265,8 @@ function CollectionEditModal({
       <div className="collection-modal-box" onClick={(e) => e.stopPropagation()}>
         <div className="product-modal-header">
           <div>
-            <h2>{isEditing ? 'Edit Collection' : 'Create New Collection'}</h2>
-            <p>Customers will see this collection as its own showcase section on the store page.</p>
+            <h2>{isEditing ? 'Edit Collection Folder' : 'Create Collection Folder'}</h2>
+            <p>Customise the collection name, cover photo, and select the candles &amp; combos inside this folder.</p>
           </div>
           <button className="icon-button" onClick={onClose}><X size={18} /></button>
         </div>
@@ -5059,6 +5314,66 @@ function CollectionEditModal({
                 onChange={(e) => setDescription(e.target.value)}
                 required
               />
+            </div>
+
+            <div className="field">
+              <label>Collection Cover Photo</label>
+              <div className="collection-cover-upload-box">
+                <div className="collection-cover-preview">
+                  {imageUrl ? (
+                    <>
+                      <img src={imageUrl} alt={name || 'Collection cover'} />
+                      <button
+                        type="button"
+                        className="collection-cover-remove"
+                        onClick={() => setImageUrl('')}
+                        title="Remove cover photo"
+                      >
+                        <X size={13} />
+                      </button>
+                    </>
+                  ) : (
+                    <div className="collection-cover-placeholder">
+                      <FolderHeart size={24} />
+                      <span>No cover photo set</span>
+                    </div>
+                  )}
+                </div>
+                <div className="collection-cover-controls">
+                  <input
+                    ref={coverFileRef}
+                    type="file"
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    onChange={handleCoverFileChange}
+                  />
+                  <button
+                    type="button"
+                    className="button button-outline"
+                    onClick={() => coverFileRef.current?.click()}
+                    disabled={isProcessingCover}
+                  >
+                    <Upload size={15} /> {isProcessingCover ? 'Processing...' : imageUrl ? 'Change Photo' : 'Upload Collection Photo'}
+                  </button>
+                  <div className="url-input-group">
+                    <input
+                      type="url"
+                      placeholder="Or paste photo URL (https://...)"
+                      value={coverUrlInput}
+                      onChange={(e) => setCoverUrlInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleApplyCoverUrl();
+                        }
+                      }}
+                    />
+                    <button type="button" className="button button-outline" onClick={handleApplyCoverUrl}>
+                      Set URL
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div className="field-checkbox-row">
@@ -5206,8 +5521,8 @@ function ProductEditForm({
     setForm((prev) => ({ ...prev, [field]: value }));
 
   const addImageToForm = (newImgUrl: string) => {
-    if (form.images.length >= 4) {
-      showToast('Maximum 4 images allowed per product (Meesho style).');
+    if (form.images.length >= MAX_PRODUCT_MEDIA) {
+      showToast(`Maximum ${MAX_PRODUCT_MEDIA} photos/videos allowed per product.`);
       return;
     }
     update('images', [...form.images, newImgUrl]);
@@ -5222,30 +5537,56 @@ function ProductEditForm({
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
-    if (form.images.length >= 4) {
-      showToast('Maximum 4 images allowed per product.');
+    if (form.images.length >= MAX_PRODUCT_MEDIA) {
+      showToast(`Maximum ${MAX_PRODUCT_MEDIA} photos/videos allowed per product.`);
       return;
     }
 
-    const availableSlots = 4 - form.images.length;
+    const availableSlots = MAX_PRODUCT_MEDIA - form.images.length;
     const filesToProcess = Array.from(files).slice(0, availableSlots);
 
     setIsProcessingImage(true);
     let processed = 0;
     const newlyAdded: string[] = [];
 
+    const finishOne = () => {
+      processed++;
+      if (processed === filesToProcess.length) {
+        if (newlyAdded.length > 0) {
+          update('images', [...form.images, ...newlyAdded]);
+          showToast(`${newlyAdded.length} media item(s) uploaded successfully!`);
+        }
+        setIsProcessingImage(false);
+      }
+    };
+
     filesToProcess.forEach((file) => {
-      if (!file.type.startsWith('image/')) {
-        showToast('Please select valid image files.');
+      const isImg = file.type.startsWith('image/');
+      const isVid = file.type.startsWith('video/');
+      if (!isImg && !isVid) {
+        showToast('Please select valid image or video files.');
+        finishOne();
         return;
       }
-      if (file.size > 10 * 1024 * 1024) {
+      if (isImg && file.size > 10 * 1024 * 1024) {
         showToast('Image size exceeds 10MB.');
+        finishOne();
+        return;
+      }
+      if (isVid && file.size > 6 * 1024 * 1024) {
+        showToast('Direct video upload max 6MB (use YouTube/Vimeo or MP4 URL for larger videos).');
+        finishOne();
         return;
       }
 
       const reader = new FileReader();
       reader.onload = (event) => {
+        const resultUrl = event.target?.result as string;
+        if (isVid) {
+          if (resultUrl) newlyAdded.push(resultUrl);
+          finishOne();
+          return;
+        }
         const img = new Image();
         img.onload = () => {
           const maxDim = 1200;
@@ -5268,24 +5609,14 @@ function ProductEditForm({
             const compressed = canvas.toDataURL('image/jpeg', 0.85);
             newlyAdded.push(compressed);
           } else {
-            newlyAdded.push(event.target?.result as string);
+            newlyAdded.push(resultUrl);
           }
-          processed++;
-          if (processed === filesToProcess.length) {
-            update('images', [...form.images, ...newlyAdded]);
-            setIsProcessingImage(false);
-            showToast(`${newlyAdded.length} image(s) uploaded successfully!`);
-          }
+          finishOne();
         };
-        img.onerror = () => {
-          processed++;
-          if (processed === filesToProcess.length) {
-            if (newlyAdded.length > 0) update('images', [...form.images, ...newlyAdded]);
-            setIsProcessingImage(false);
-          }
-        };
-        img.src = event.target?.result as string;
+        img.onerror = () => finishOne();
+        img.src = resultUrl;
       };
+      reader.onerror = () => finishOne();
       reader.readAsDataURL(file);
     });
 
@@ -5295,8 +5626,8 @@ function ProductEditForm({
   const handleAddUrl = () => {
     const trimmed = urlInput.trim();
     if (!trimmed) return;
-    if (form.images.length >= 4) {
-      showToast('Maximum 4 images allowed per product.');
+    if (form.images.length >= MAX_PRODUCT_MEDIA) {
+      showToast(`Maximum ${MAX_PRODUCT_MEDIA} photos/videos allowed per product.`);
       return;
     }
     addImageToForm(trimmed);
@@ -5383,7 +5714,7 @@ function ProductEditForm({
       if (it.image && !imagesToUse.includes(it.image)) {
         imagesToUse.push(it.image);
       }
-      if (imagesToUse.length >= 4) break;
+      if (imagesToUse.length >= MAX_PRODUCT_MEDIA) break;
     }
     if (imagesToUse.length === 0) {
       showToast('No images available from selected candles.');
@@ -5790,13 +6121,15 @@ function ProductEditForm({
             </div>
           )}
 
-          {/* Multi-Image Upload (Max 4 images like Meesho) */}
+          {/* Multi-Media Upload (Up to 8 Images & Videos) */}
           <div className="full-width image-selection-container">
             <div className="image-field-header">
               <label className="image-field-label">
-                {mode === 'combo' ? 'Combo Pack Images (Upload up to 4 images)' : 'Product Images (Upload up to 4 images)'}
+                {mode === 'combo'
+                  ? `Combo Photos & Videos (Up to ${MAX_PRODUCT_MEDIA} items)`
+                  : `Product Photos & Videos (Up to ${MAX_PRODUCT_MEDIA} items)`}
               </label>
-              <span className="image-count-pill">{form.images.length}/4</span>
+              <span className="image-count-pill">{form.images.length}/{MAX_PRODUCT_MEDIA}</span>
             </div>
             
             <div className="image-input-options">
@@ -5804,34 +6137,46 @@ function ProductEditForm({
                 type="button"
                 className="image-upload-file-btn"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={isProcessingImage || form.images.length >= 4}
+                disabled={isProcessingImage || form.images.length >= MAX_PRODUCT_MEDIA}
               >
                 <Upload size={16} />
-                <span>{isProcessingImage ? 'Uploading...' : form.images.length >= 4 ? 'Max 4 images added' : 'Upload photo(s) from files'}</span>
+                <span>
+                  {isProcessingImage
+                    ? 'Uploading...'
+                    : form.images.length >= MAX_PRODUCT_MEDIA
+                      ? `Max ${MAX_PRODUCT_MEDIA} media added`
+                      : 'Upload photos or videos'}
+                </span>
               </button>
               <input
                 ref={fileInputRef}
                 type="file"
                 multiple
-                accept="image/png,image/jpeg,image/webp,image/gif"
+                accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
                 onChange={handleFileUpload}
                 style={{ display: 'none' }}
               />
-              <span className="image-input-divider">or add URL</span>
+              <span className="image-input-divider">or add image / YouTube / video URL</span>
               <div className="image-url-row">
                 <ImageIcon size={16} />
                 <input
                   type="url"
                   value={urlInput}
                   onChange={(e) => setUrlInput(e.target.value)}
-                  placeholder="https://..."
-                  disabled={form.images.length >= 4}
+                  placeholder="Photo, MP4, or YouTube/Vimeo URL..."
+                  disabled={form.images.length >= MAX_PRODUCT_MEDIA}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddUrl();
+                    }
+                  }}
                 />
                 <button
                   type="button"
                   className="add-url-btn"
                   onClick={handleAddUrl}
-                  disabled={!urlInput.trim() || form.images.length >= 4}
+                  disabled={!urlInput.trim() || form.images.length >= MAX_PRODUCT_MEDIA}
                 >
                   Add
                 </button>
@@ -5840,20 +6185,37 @@ function ProductEditForm({
 
             {form.images.length > 0 && (
               <div className="multi-image-preview-grid">
-                {form.images.map((img, idx) => (
-                  <div key={idx} className="multi-image-slot">
-                    <img src={img} alt={`Preview ${idx + 1}`} />
-                    <span className="slot-badge">{idx === 0 ? 'Main Cover' : `Photo ${idx + 1}`}</span>
-                    <button
-                      type="button"
-                      className="slot-remove-btn"
-                      onClick={() => removeImageAt(idx)}
-                      title="Remove this photo"
-                    >
-                      <X size={13} />
-                    </button>
-                  </div>
-                ))}
+                {form.images.map((mediaUrl, idx) => {
+                  const isVid = isVideoMedia(mediaUrl);
+                  const embed = isVid ? parseVideoEmbed(mediaUrl) : null;
+                  return (
+                    <div key={idx} className="multi-image-slot">
+                      {isVid ? (
+                        embed && embed.type !== 'video' ? (
+                          <div className="slot-video-placeholder">
+                            <Play size={22} />
+                            <span>{embed.type === 'youtube' ? 'YouTube' : 'Vimeo'}</span>
+                          </div>
+                        ) : (
+                          <video src={mediaUrl} muted playsInline preload="metadata" />
+                        )
+                      ) : (
+                        <img src={mediaUrl} alt={`Preview ${idx + 1}`} />
+                      )}
+                      <span className="slot-badge">
+                        {idx === 0 ? 'Main Cover' : isVid ? `Video ${idx + 1}` : `Photo ${idx + 1}`}
+                      </span>
+                      <button
+                        type="button"
+                        className="slot-remove-btn"
+                        onClick={() => removeImageAt(idx)}
+                        title="Remove this item"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
