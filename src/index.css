@@ -6954,3 +6954,109 @@ body,
     justify-content: center !important;
   }
 }
+
+
+/* ==========================================================================
+   IDENTICAL PATTERNED DEDICATED PAGES (UPCOMING CANDLES & TUTORIALS)
+   ========================================================================== */
+.page-pattern-banner {
+  position: relative;
+  padding: 64px 24px 52px;
+  border-bottom: 1px solid var(--line);
+  text-align: center;
+  overflow: hidden;
+}
+
+.page-pattern-banner.pattern-upcoming {
+  background-color: var(--ivory);
+  background-image:
+    radial-gradient(rgba(200, 149, 109, 0.24) 1.3px, transparent 1.3px),
+    radial-gradient(circle at 50% 0%, rgba(200, 149, 109, 0.16), transparent 68%);
+  background-size: 22px 22px, 100% 100%;
+}
+
+.page-pattern-banner.pattern-tutorials {
+  background-color: var(--cream);
+  background-image:
+    linear-gradient(to right, rgba(43, 37, 32, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(43, 37, 32, 0.045) 1px, transparent 1px),
+    radial-gradient(circle at 50% 100%, rgba(139, 154, 122, 0.14), transparent 65%);
+  background-size: 32px 32px, 32px 32px, 100% 100%;
+}
+
+.page-pattern-inner {
+  max-width: 720px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.page-pattern-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  color: var(--amber-dark);
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  box-shadow: var(--shadow-sm);
+}
+
+.page-pattern-inner h1 {
+  font-family: var(--font-serif);
+  font-size: clamp(2rem, 4.4vw, 3.2rem);
+  font-weight: 500;
+  line-height: 1.12;
+  color: var(--charcoal);
+}
+
+.page-pattern-inner p {
+  color: var(--mocha);
+  font-size: 1.02rem;
+  line-height: 1.65;
+  max-width: 580px;
+}
+
+.page-pattern-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.dedicated-page-section {
+  min-height: 46vh;
+}
+
+@media (max-width: 768px) {
+  .page-pattern-banner {
+    padding: 40px 16px 36px !important;
+  }
+
+  .page-pattern-inner h1 {
+    font-size: clamp(1.7rem, 7vw, 2.2rem) !important;
+  }
+
+  .page-pattern-inner p {
+    font-size: 0.92rem !important;
+  }
+
+  .page-pattern-actions {
+    width: 100%;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .page-pattern-actions .button {
+    width: 100%;
+    justify-content: center;
+  }
+}
