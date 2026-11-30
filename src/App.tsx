@@ -29,6 +29,7 @@ import {
   Package,
   Pencil,
   Phone,
+  Play,
   Plus,
   QrCode,
   Search,
@@ -43,6 +44,7 @@ import {
   Upload,
   User as UserIcon,
   Users,
+  Video,
   X,
   Zap,
 } from 'lucide-react';
@@ -110,6 +112,17 @@ export type CustomCollection = {
   is_published: boolean;
 };
 
+export type TutorialVideo = {
+  id: string;
+  title: string;
+  description: string;
+  video_url: string;
+  category: string;
+  duration?: string;
+  is_published: boolean;
+  created_at: string;
+};
+
 export type SiteContent = {
   // Announcement
   announcementText: string;
@@ -172,6 +185,12 @@ export type SiteContent = {
   newLaunchShopTitle: string;
   newLaunchPopupTitle: string;
   newLaunchPopupText: string;
+  // Tutorials Page
+  tutorialHeroEyebrow: string;
+  tutorialHeroTitle: string;
+  tutorialHeroText: string;
+  tutorialSectionKicker: string;
+  tutorialSectionTitle: string;
 };
 
 const DEFAULT_SITE_CONTENT: SiteContent = {
@@ -226,6 +245,11 @@ const DEFAULT_SITE_CONTENT: SiteContent = {
   newLaunchShopTitle: 'Freshly launched rituals.',
   newLaunchPopupTitle: 'Just Launched · New Arrivals',
   newLaunchPopupText: 'Our newest small-batch Sahyadri Glow candles are now live. Be among the first to bring these freshly poured fragrances home.',
+  tutorialHeroEyebrow: 'Candle Care & Studio Tutorials',
+  tutorialHeroTitle: 'Learn the art of the slow glow.',
+  tutorialHeroText: 'Watch step-by-step video guides on wick trimming, first-burn rituals, scent pairing, and behind-the-scenes candle pouring.',
+  tutorialSectionKicker: '02 / Video library',
+  tutorialSectionTitle: 'Watch & learn with Sahyadri Glow.',
 };
 
 function getUpcomingIdMap(): Record<string, boolean> {
@@ -288,26 +312,36 @@ function applyUpcomingFlags(prods: Product[]): Product[] {
   }));
 }
 
-const DEFAULT_COLLECTIONS: CustomCollection[] = [
-  {
-    id: 'mountain-calm',
-    name: 'Mountain Calm & Serenity',
-    slug: 'mountain-calm',
-    tagline: 'Evening Relaxation',
-    description: 'Grounding scents inspired by Sahyadri twilight to slow down, breathe deep, and unwind.',
-    productIds: ['lavender', 'sandalwood', 'vanilla-lavender'],
-    is_published: true,
-  },
-  {
-    id: 'sweet-warmth',
-    name: 'Sweet Warmth & Comfort',
-    slug: 'sweet-warmth',
-    tagline: 'Cozy Atmosphere',
-    description: 'Indulgent creamy vanilla and delicate floral accords that wrap any room in welcoming warmth.',
-    productIds: ['vanilla', 'rose', 'vanilla-rose'],
-    is_published: true,
-  },
-];
+const DEFAULT_COLLECTIONS: CustomCollection[] = [];
+
+const LEGACY_SEED_KEYS = new Set([
+  'vanilla',
+  'rose',
+  't-rose',
+  'lavender',
+  'hawaiian',
+  'hawaiian-breeze',
+  'sandalwood',
+  'vanilla-lavender',
+  'vanilla-rose',
+  'vanilla-hawaiian',
+  'vanilla-hawaiian-breeze',
+]);
+
+function parseVideoEmbed(url: string): { type: 'youtube' | 'vimeo' | 'video'; src: string } {
+  const trimmed = url.trim();
+  const ytMatch = trimmed.match(
+    /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
+  );
+  if (ytMatch && ytMatch[1]) {
+    return { type: 'youtube', src: `https://www.youtube.com/embed/${ytMatch[1]}?rel=0` };
+  }
+  const vimeoMatch = trimmed.match(/vimeo\.com\/(?:video\/)?(\d+)/);
+  if (vimeoMatch && vimeoMatch[1]) {
+    return { type: 'vimeo', src: `https://player.vimeo.com/video/${vimeoMatch[1]}` };
+  }
+  return { type: 'video', src: trimmed };
+}
 
 function getOrCreateNumericId(email: string): string {
   try {
@@ -440,16 +474,7 @@ type Toast = { message: string; visible: boolean };
 
 const WHATSAPP_NUMBER = '918275165651';
 
-const fallbackProducts: Product[] = [
-  { id: 'vanilla', name: 'Vanilla', slug: 'vanilla', description: 'Soft, creamy vanilla with a comforting warmth that turns any corner into home.', category: 'single', image_url: 'https://images.pexels.com/photos/8903647/pexels-photo-8903647.jpeg?auto=compress&cs=tinysrgb&h=650&w=940', price_inr: 599, sale_price_inr: 399, size_label: '200g', weight_grams: 200, fragrance: 'Vanilla essence, warm amber', stock_quantity: 15, is_featured: true, is_bestseller: true, is_published: true },
-  { id: 'rose', name: 'T Rose', slug: 't-rose', description: 'A graceful rose accord with a fresh, petal-soft finish and quiet elegance.', category: 'single', image_url: 'https://images.pexels.com/photos/37181850/pexels-photo-37181850.jpeg?auto=compress&cs=tinysrgb&h=650&w=940', price_inr: 649, sale_price_inr: 449, size_label: '200g', weight_grams: 200, fragrance: 'Velvety rose petals, quiet garden breeze', stock_quantity: 12, is_featured: true, is_bestseller: false, is_published: true },
-  { id: 'lavender', name: 'Lavender', slug: 'lavender', description: 'A calm botanical blend inspired by slow evenings and open mountain air.', category: 'single', image_url: 'https://images.pexels.com/photos/6101288/pexels-photo-6101288.jpeg?auto=compress&cs=tinysrgb&h=650&w=940', price_inr: 599, sale_price_inr: 399, size_label: '200g', weight_grams: 200, fragrance: 'Wild mountain lavender', stock_quantity: 20, is_featured: false, is_bestseller: true, is_published: true },
-  { id: 'hawaiian', name: 'Hawaiian Breeze', slug: 'hawaiian-breeze', description: 'Bright, airy and sun-washed — a little escape in every breath.', category: 'single', image_url: 'https://images.pexels.com/photos/14499685/pexels-photo-14499685.jpeg?auto=compress&cs=tinysrgb&h=650&w=940', price_inr: 649, sale_price_inr: 449, size_label: '200g', weight_grams: 200, fragrance: 'Island blossoms, sea breeze', stock_quantity: 10, is_featured: false, is_bestseller: false, is_published: true },
-  { id: 'sandalwood', name: 'Sandalwood', slug: 'sandalwood', description: 'Earthy sandalwood with a smooth, meditative depth and warm trail.', category: 'single', image_url: 'https://images.pexels.com/photos/28260282/pexels-photo-28260282.jpeg?auto=compress&cs=tinysrgb&h=650&w=940', price_inr: 699, sale_price_inr: 499, size_label: '200g', weight_grams: 200, fragrance: 'Pure sandalwood, cedar warmth', stock_quantity: 18, is_featured: false, is_bestseller: true, is_published: true },
-  { id: 'vanilla-lavender', name: 'Vanilla + Lavender', slug: 'vanilla-lavender', description: 'Creamy vanilla softened with a serene lavender heart.', category: 'blend', image_url: 'https://images.pexels.com/photos/27549293/pexels-photo-27549293.jpeg?auto=compress&cs=tinysrgb&h=650&w=940', price_inr: 749, sale_price_inr: 549, size_label: '200g', weight_grams: 200, fragrance: 'Warm vanilla, botanical lavender', stock_quantity: 14, is_featured: true, is_bestseller: true, is_published: true },
-  { id: 'vanilla-rose', name: 'Vanilla + Rose', slug: 'vanilla-rose', description: 'A tender pairing of velvety rose and familiar vanilla warmth.', category: 'blend', image_url: 'https://images.pexels.com/photos/7498421/pexels-photo-7498421.jpeg?auto=compress&cs=tinysrgb&h=650&w=940', price_inr: 749, sale_price_inr: 549, size_label: '200g', weight_grams: 200, fragrance: 'Rose petals, madagascar vanilla', stock_quantity: 16, is_featured: true, is_bestseller: false, is_published: true },
-  { id: 'vanilla-hawaiian', name: 'Vanilla + Hawaiian Breeze', slug: 'vanilla-hawaiian-breeze', description: 'A luminous blend where creamy vanilla meets a fresh island breeze.', category: 'blend', image_url: 'https://images.pexels.com/photos/7302762/pexels-photo-7302762.jpeg?auto=compress&cs=tinysrgb&h=650&w=940', price_inr: 799, sale_price_inr: 599, size_label: '200g', weight_grams: 200, fragrance: 'Sweet vanilla, island breeze', stock_quantity: 11, is_featured: false, is_bestseller: false, is_published: true },
-];
+const fallbackProducts: Product[] = [];
 
 function getProductImages(product: Product): string[] {
   if (product.images && Array.isArray(product.images) && product.images.length > 0) {
@@ -491,13 +516,15 @@ const STORY_LOGO = '/images/logo_b.png';
 
 function App() {
   const [products, setProducts] = useState<Product[]>([]);
-  const [activePage, setActivePage] = useState<'home' | 'upcoming' | 'new-launch'>(() => {
+  const [activePage, setActivePage] = useState<'home' | 'upcoming' | 'new-launch' | 'tutorials'>(() => {
     if (typeof window !== 'undefined') {
       if (window.location.hash === '#upcoming') return 'upcoming';
       if (window.location.hash === '#new-launch') return 'new-launch';
+      if (window.location.hash === '#tutorials') return 'tutorials';
     }
     return 'home';
   });
+  const [tutorialCategory, setTutorialCategory] = useState<string>('all');
   const [isNewLaunchPopupOpen, setIsNewLaunchPopupOpen] = useState(false);
   const [cart, setCart] = useState<CartItem[]>(() => {
     try { return JSON.parse(localStorage.getItem('sahyadri-cart') ?? '[]') as CartItem[]; } catch { return []; }
@@ -536,10 +563,10 @@ function App() {
     }
   };
 
-  // Custom Collections State
+  // Custom Collections State (fresh v2 slate)
   const [customCollections, setCustomCollections] = useState<CustomCollection[]>(() => {
     try {
-      const saved = localStorage.getItem('sahyadri_custom_collections');
+      const saved = localStorage.getItem('sahyadri_custom_collections_v2');
       return saved ? (JSON.parse(saved) as CustomCollection[]) : DEFAULT_COLLECTIONS;
     } catch {
       return DEFAULT_COLLECTIONS;
@@ -549,9 +576,28 @@ function App() {
   const updateCollections = (cols: CustomCollection[]) => {
     setCustomCollections(cols);
     try {
-      localStorage.setItem('sahyadri_custom_collections', JSON.stringify(cols));
+      localStorage.setItem('sahyadri_custom_collections_v2', JSON.stringify(cols));
     } catch (e) {
       console.error('Failed to save collections to localStorage', e);
+    }
+  };
+
+  // Tutorial Videos State
+  const [tutorials, setTutorials] = useState<TutorialVideo[]>(() => {
+    try {
+      const saved = localStorage.getItem('sahyadri_tutorials');
+      return saved ? (JSON.parse(saved) as TutorialVideo[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const updateTutorials = (list: TutorialVideo[]) => {
+    setTutorials(list);
+    try {
+      localStorage.setItem('sahyadri_tutorials', JSON.stringify(list));
+    } catch (e) {
+      console.error('Failed to save tutorials to localStorage', e);
     }
   };
 
@@ -650,7 +696,8 @@ function App() {
       // ignore
     }
 
-    return applyUpcomingFlags(prods);
+    const cleaned = prods.filter((p) => !LEGACY_SEED_KEYS.has(p.slug) && !LEGACY_SEED_KEYS.has(p.id));
+    return applyUpcomingFlags(cleaned);
   };
 
   useEffect(() => {
@@ -668,6 +715,8 @@ function App() {
         setActivePage('upcoming');
       } else if (window.location.hash === '#new-launch') {
         setActivePage('new-launch');
+      } else if (window.location.hash === '#tutorials') {
+        setActivePage('tutorials');
       } else if (window.location.hash === '#top' || window.location.hash === '') {
         setActivePage('home');
       }
@@ -862,10 +911,11 @@ function App() {
     );
   };
   const scrollToShop = () => document.getElementById('shop')?.scrollIntoView({ behavior: 'smooth' });
-  const switchPage = (page: 'home' | 'upcoming' | 'new-launch', scrollTargetId?: string) => {
+  const switchPage = (page: 'home' | 'upcoming' | 'new-launch' | 'tutorials', scrollTargetId?: string) => {
     setIsMenuOpen(false);
     setActivePage(page);
     setActiveCategory('all');
+    setTutorialCategory('all');
     try {
       const targetHash = scrollTargetId
         ? `#${scrollTargetId}`
@@ -873,6 +923,8 @@ function App() {
         ? '#upcoming'
         : page === 'new-launch'
         ? '#new-launch'
+        : page === 'tutorials'
+        ? '#tutorials'
         : '#top';
       window.history.replaceState(null, '', targetHash);
     } catch {
@@ -923,6 +975,8 @@ function App() {
         onUpdateSiteContent={updateSiteContent}
         customCollections={customCollections}
         onUpdateCollections={updateCollections}
+        tutorials={tutorials}
+        onUpdateTutorials={updateTutorials}
         availableProducts={products}
         onProductsUpdated={refreshProducts}
       />
@@ -931,6 +985,17 @@ function App() {
 
   const isUpcomingPage = activePage === 'upcoming';
   const isNewLaunchPage = activePage === 'new-launch';
+  const isTutorialsPage = activePage === 'tutorials';
+  const publishedTutorials = tutorials.filter((t) => t.is_published);
+  const tutorialCategories = Array.from(new Set(publishedTutorials.map((t) => t.category || 'Candle Care')));
+  const filteredTutorials = publishedTutorials.filter((t) => {
+    const matchesCat = tutorialCategory === 'all' || (t.category || 'Candle Care') === tutorialCategory;
+    const matchesSearch =
+      !searchQuery.trim() ||
+      t.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      t.description.toLowerCase().includes(searchQuery.toLowerCase());
+    return matchesCat && matchesSearch;
+  });
   const publishedCollections = customCollections.filter(
     (c) => c.is_published && products.some((p) => p.is_published !== false && c.productIds.includes(p.id))
   );
@@ -991,6 +1056,12 @@ function App() {
             onClick={() => switchPage('upcoming')}
           >
             Upcoming Candles {upcomingCount > 0 && <span className="nav-upcoming-badge">{upcomingCount}</span>}
+          </button>
+          <button
+            className={`nav-upcoming-btn ${activePage === 'tutorials' ? 'nav-active' : ''}`}
+            onClick={() => switchPage('tutorials')}
+          >
+            Tutorials {publishedTutorials.length > 0 && <span className="nav-upcoming-badge">{publishedTutorials.length}</span>}
           </button>
           <button onClick={() => navigate('story')}>Our story</button>
           <button onClick={() => navigate('contact')}>Contact</button>
@@ -1068,6 +1139,108 @@ function App() {
       {isSearchOpen && <div className="search-bar"><Search size={18} /><input autoFocus value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search your next ritual..." /><button onClick={() => { setSearchQuery(''); setIsSearchOpen(false); }} aria-label="Clear search"><X size={18} /></button></div>}
 
       <main id="top">
+        {isTutorialsPage ? (
+          <>
+            <section className="hero-section">
+              <div className="hero-copy">
+                <p className="eyebrow">{siteContent.tutorialHeroEyebrow}</p>
+                <h1>{siteContent.tutorialHeroTitle}</h1>
+                <p className="hero-text">{siteContent.tutorialHeroText}</p>
+                <div className="hero-actions">
+                  <button className="button button-dark" onClick={scrollToShop}>
+                    Watch video guides <Play size={16} />
+                  </button>
+                  <button className="text-button" onClick={() => switchPage('home', 'shop')}>
+                    Explore our candles <ArrowRight size={16} />
+                  </button>
+                </div>
+                <div className="hero-note"><span className="note-line" /> <span>{siteContent.heroFounderNote}</span></div>
+              </div>
+              <div className="hero-image-wrap">
+                <img
+                  src="https://images.pexels.com/photos/6101288/pexels-photo-6101288.jpeg?auto=compress&cs=tinysrgb&h=650&w=940"
+                  alt="Sahyadri Glow candle care and pouring tutorial studio"
+                  width="650"
+                  height="812"
+                  loading="lazy"
+                  decoding="async"
+                />
+                <div className="hero-image-caption"><span>GUIDE</span><span>Candle care &amp; pouring</span></div>
+              </div>
+            </section>
+
+            <section id="shop" className="shop-section section-padding tutorials-section">
+              <div className="shop-heading">
+                <div>
+                  <div className="section-kicker">{siteContent.tutorialSectionKicker}</div>
+                  <h2>{siteContent.tutorialSectionTitle}</h2>
+                </div>
+                <button className="round-arrow" onClick={scrollToShop} aria-label="Scroll to tutorial videos"><ArrowRight size={18} /></button>
+              </div>
+
+              <div className="filter-row">
+                <div className="filter-tabs">
+                  <button className={tutorialCategory === 'all' ? 'active' : ''} onClick={() => setTutorialCategory('all')}>
+                    All tutorials
+                  </button>
+                  {tutorialCategories.map((cat) => (
+                    <button
+                      key={cat}
+                      className={tutorialCategory === cat ? 'active' : ''}
+                      onClick={() => setTutorialCategory(cat)}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+                <span className="product-count">{filteredTutorials.length} {filteredTutorials.length === 1 ? 'video' : 'videos'}</span>
+              </div>
+
+              {filteredTutorials.length === 0 ? (
+                <div className="upcoming-empty-state">
+                  <Video size={36} />
+                  <h3>Studio tutorials are coming soon</h3>
+                  <p>Video guides on candle care, wick trimming, and our small-batch pouring process will appear here as soon as they are added from the Admin Panel.</p>
+                  <button className="button button-dark" onClick={() => switchPage('home')}>
+                    Return to Home <ArrowRight size={16} />
+                  </button>
+                </div>
+              ) : (
+                <div className="tutorials-grid">
+                  {filteredTutorials.map((tut) => {
+                    const embed = parseVideoEmbed(tut.video_url);
+                    return (
+                      <article className="tutorial-card" key={tut.id}>
+                        <div className="tutorial-video-frame">
+                          {embed.type === 'video' ? (
+                            <video src={embed.src} controls playsInline preload="metadata" />
+                          ) : (
+                            <iframe
+                              src={embed.src}
+                              title={tut.title}
+                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                              allowFullScreen
+                              loading="lazy"
+                            />
+                          )}
+                        </div>
+                        <div className="tutorial-card-body">
+                          <div className="tutorial-card-meta">
+                            <span className="tutorial-category-pill">{tut.category || 'Candle Care'}</span>
+                            {tut.duration && <span className="tutorial-duration">{tut.duration}</span>}
+                          </div>
+                          <h3>{tut.title}</h3>
+                          <p>{tut.description}</p>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </>
+        ) : (
+          <>
         <section className="hero-section">
           <div className="hero-copy">
             <p className="eyebrow">
@@ -1172,22 +1345,26 @@ function App() {
           {loadError && <p className="catalog-note">{loadError}</p>}
           {filteredProducts.length === 0 && !isLoading ? (
             <div className="upcoming-empty-state">
-              {isNewLaunchPage ? <Sparkles size={36} /> : <Clock size={36} />}
+              {isNewLaunchPage ? <Sparkles size={36} /> : isUpcomingPage ? <Clock size={36} /> : <Package size={36} />}
               <h3>
                 {isNewLaunchPage
                   ? 'Fresh launches are arriving soon'
                   : isUpcomingPage
                   ? 'New upcoming candles are being poured'
-                  : 'No fragrances matched your filter'}
+                  : searchQuery.trim()
+                  ? 'No fragrances matched your search'
+                  : 'Our brand new collection is being curated'}
               </h3>
               <p>
                 {isNewLaunchPage
-                  ? 'Newly launched candles added in our studio will appear right here. Browse our signature collection in the meantime.'
+                  ? 'Newly launched candles added in our studio will appear right here.'
                   : isUpcomingPage
-                  ? 'Our upcoming small-batch releases will appear here as soon as they are added from the studio. Explore our current collection in the meantime.'
-                  : 'Try clearing your search or switching fragrance categories.'}
+                  ? 'Our upcoming small-batch releases will appear here as soon as they are added from the studio.'
+                  : searchQuery.trim()
+                  ? 'Try clearing your search or switching fragrance categories.'
+                  : 'Handcrafted candles added from the Owner Panel will appear right here.'}
               </p>
-              {(isUpcomingPage || isNewLaunchPage) && (
+              {(isUpcomingPage || isNewLaunchPage) && products.some((p) => !p.is_upcoming && !p.is_new_launch) && (
                 <button className="button button-dark" onClick={() => switchPage('home', 'shop')}>
                   Browse current collection <ArrowRight size={16} />
                 </button>
@@ -1231,13 +1408,47 @@ function App() {
 
         <section className="blend-section section-padding">
           <div className="blend-heading"><div className="section-kicker">{siteContent.blendKicker}</div><h2>{siteContent.blendTitle}</h2><p>{siteContent.blendText}</p></div>
-          <div className="blend-feature"><img src={(featuredProducts[0] ?? fallbackProducts[5]).image_url} alt="Sahyadri Glow Vanilla and Lavender signature candle blend" width="650" height="500" loading="lazy" decoding="async" /><div className="blend-card"><p className="eyebrow">{siteContent.blendCardEyebrow}</p><h3>{siteContent.blendCardTitle}</h3><p>{siteContent.blendCardText}</p><div className="blend-actions"><button className="button button-light" onClick={() => addToCart(featuredProducts[0] ?? fallbackProducts[5])}>Discover the blend <ArrowRight size={16} /></button><button className="text-button blend-custom-button" onClick={() => setIsCustomBoxOpen(true)}>Customise your box <ArrowRight size={16} /></button></div></div></div>
+          <div className="blend-feature">
+            <img
+              src={(featuredProducts[0] ?? pageProducts[0])?.image_url || 'https://images.pexels.com/photos/6101288/pexels-photo-6101288.jpeg?auto=compress&cs=tinysrgb&h=650&w=940'}
+              alt="Sahyadri Glow signature candle blend"
+              width="650"
+              height="500"
+              loading="lazy"
+              decoding="async"
+            />
+            <div className="blend-card">
+              <p className="eyebrow">{siteContent.blendCardEyebrow}</p>
+              <h3>{siteContent.blendCardTitle}</h3>
+              <p>{siteContent.blendCardText}</p>
+              <div className="blend-actions">
+                {(featuredProducts[0] ?? pageProducts[0]) ? (
+                  <button className="button button-light" onClick={() => addToCart(featuredProducts[0] ?? pageProducts[0])}>
+                    Discover the blend <ArrowRight size={16} />
+                  </button>
+                ) : (
+                  <button className="button button-light" onClick={() => navigate('contact')}>
+                    Get notified <ArrowRight size={16} />
+                  </button>
+                )}
+                {pageProducts.length > 0 && (
+                  <button className="text-button blend-custom-button" onClick={() => setIsCustomBoxOpen(true)}>
+                    Customise your box <ArrowRight size={16} />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
         </section>
 
-        <section className="bestseller-section section-padding">
-          <div className="shop-heading"><div><div className="section-kicker">{siteContent.bestsellerKicker}</div><h2>{siteContent.bestsellerTitle}</h2></div><button className="text-button" onClick={scrollToShop}>View all <ArrowRight size={16} /></button></div>
-          <div className="mini-grid">{bestsellers.map((product) => <ProductCard key={product.id} product={product} onSelect={setSelectedProduct} onAdd={addToCart} compact />)}</div>
-        </section>
+        {bestsellers.length > 0 && (
+          <section className="bestseller-section section-padding">
+            <div className="shop-heading"><div><div className="section-kicker">{siteContent.bestsellerKicker}</div><h2>{siteContent.bestsellerTitle}</h2></div><button className="text-button" onClick={scrollToShop}>View all <ArrowRight size={16} /></button></div>
+            <div className="mini-grid">{bestsellers.map((product) => <ProductCard key={product.id} product={product} onSelect={setSelectedProduct} onAdd={addToCart} compact />)}</div>
+          </section>
+        )}
+          </>
+        )}
 
         <section id="story" className="story-section section-padding">
           <div className="story-art"><img src={STORY_LOGO} alt="Sahyadri Glow Handcrafted Candle Emblem" width="300" height="300" loading="lazy" decoding="async" /></div>
@@ -1300,7 +1511,7 @@ function App() {
       <footer className="site-footer">
         <div className="footer-top">
           <div className="footer-brand"><span className="footer-brand-text">Sahyadri Glow</span><p>Bringing the Essence of Sahyadri to Your Home.</p></div>
-          <div className="footer-links"><div><strong>Explore</strong><button onClick={() => switchPage('home', 'shop')}>Shop candles</button><button onClick={() => switchPage('new-launch')}>Newly launched candles</button><button onClick={() => switchPage('upcoming')}>Upcoming candles</button><button onClick={() => navigate('story')}>Our story</button><button onClick={() => navigate('contact')}>Contact</button></div><div><strong>Help</strong><button onClick={() => showToast('Shipping: ₹100 up to 1kg, ₹150 up to 2kg, ₹200 up to 3kg. Delivery in 5-7 business days across India.')}>Shipping & returns</button><a href="tel:8275165651">Call: 8275165651</a><a href="https://www.instagram.com/sahyadriglow" target="_blank" rel="noreferrer">Instagram</a></div></div>
+          <div className="footer-links"><div><strong>Explore</strong><button onClick={() => switchPage('home', 'shop')}>Shop candles</button><button onClick={() => switchPage('new-launch')}>Newly launched candles</button><button onClick={() => switchPage('upcoming')}>Upcoming candles</button><button onClick={() => switchPage('tutorials')}>Tutorials</button><button onClick={() => navigate('story')}>Our story</button><button onClick={() => navigate('contact')}>Contact</button></div><div><strong>Help</strong><button onClick={() => showToast('Shipping: ₹100 up to 1kg, ₹150 up to 2kg, ₹200 up to 3kg. Delivery in 5-7 business days across India.')}>Shipping & returns</button><a href="tel:8275165651">Call: 8275165651</a><a href="https://www.instagram.com/sahyadriglow" target="_blank" rel="noreferrer">Instagram</a></div></div>
           <div className="footer-instagram"><Instagram size={19} /><span>@sahyadriglow</span><a href="https://www.instagram.com/sahyadriglow" target="_blank" rel="noreferrer">Follow along <ArrowRight size={15} /></a></div>
         </div>
         <div className="footer-bottom"><span>© 2026 Sahyadri Glow</span><span>Made with warmth in India</span><span>Privacy · Terms</span></div>
@@ -3065,6 +3276,8 @@ function AdminPanel({
   onUpdateSiteContent,
   customCollections,
   onUpdateCollections,
+  tutorials,
+  onUpdateTutorials,
   availableProducts,
   onProductsUpdated,
 }: {
@@ -3074,10 +3287,12 @@ function AdminPanel({
   onUpdateSiteContent: (content: SiteContent) => void;
   customCollections: CustomCollection[];
   onUpdateCollections: (cols: CustomCollection[]) => void;
+  tutorials: TutorialVideo[];
+  onUpdateTutorials: (list: TutorialVideo[]) => void;
   availableProducts: Product[];
   onProductsUpdated?: () => void | Promise<void>;
 }) {
-  const [activeTab, setActiveTab] = useState<'products' | 'upcoming' | 'new-launch' | 'collections' | 'orders' | 'content'>('products');
+  const [activeTab, setActiveTab] = useState<'products' | 'upcoming' | 'new-launch' | 'tutorials' | 'collections' | 'orders' | 'content'>('products');
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -3089,6 +3304,10 @@ function AdminPanel({
   // Collections state
   const [editingCollection, setEditingCollection] = useState<CustomCollection | null>(null);
   const [isAddingCollection, setIsAddingCollection] = useState(false);
+
+  // Tutorials state
+  const [editingTutorial, setEditingTutorial] = useState<TutorialVideo | null>(null);
+  const [isAddingTutorial, setIsAddingTutorial] = useState(false);
 
   // CMS Form local draft state
   const [cmsForm, setCmsForm] = useState<SiteContent>(siteContent);
@@ -3131,7 +3350,8 @@ function AdminPanel({
       // ignore
     }
 
-    setProducts(applyUpcomingFlags(prods));
+    const cleaned = prods.filter((p) => !LEGACY_SEED_KEYS.has(p.slug) && !LEGACY_SEED_KEYS.has(p.id));
+    setProducts(applyUpcomingFlags(cleaned));
     setLoading(false);
   };
 
@@ -3321,6 +3541,30 @@ function AdminPanel({
     showToast('Collection visibility updated.');
   };
 
+  const handleSaveTutorial = (tut: TutorialVideo) => {
+    const exists = tutorials.some((t) => t.id === tut.id);
+    const updated = exists
+      ? tutorials.map((t) => (t.id === tut.id ? tut : t))
+      : [tut, ...tutorials];
+    onUpdateTutorials(updated);
+    setIsAddingTutorial(false);
+    setEditingTutorial(null);
+    showToast(`Tutorial "${tut.title}" saved!`);
+  };
+
+  const handleDeleteTutorial = (id: string) => {
+    if (!confirm('Delete this tutorial video?')) return;
+    onUpdateTutorials(tutorials.filter((t) => t.id !== id));
+    showToast('Tutorial video deleted.');
+  };
+
+  const handleToggleTutorialPublished = (id: string) => {
+    onUpdateTutorials(
+      tutorials.map((t) => (t.id === id ? { ...t, is_published: !t.is_published } : t))
+    );
+    showToast('Tutorial visibility updated.');
+  };
+
   const handleSaveCms = () => {
     onUpdateSiteContent(cmsForm);
     showToast('Website content saved & updated live!');
@@ -3412,6 +3656,11 @@ function AdminPanel({
             <Plus size={16} /> + Add Collection
           </button>
         )}
+        {activeTab === 'tutorials' && (
+          <button className="button button-dark" onClick={() => setIsAddingTutorial(true)}>
+            <Plus size={16} /> + Add Tutorial Video
+          </button>
+        )}
         {activeTab === 'orders' && (
           <button className="button button-dark" onClick={() => exportOrdersToCSV(filteredOrders)}>
             <Download size={16} /> Export CSV ({filteredOrders.length})
@@ -3451,6 +3700,12 @@ function AdminPanel({
           onClick={() => setActiveTab('upcoming')}
         >
           <Clock size={17} /> Upcoming Candles ({products.filter((p) => p.is_upcoming).length})
+        </button>
+        <button
+          className={`admin-tab-btn ${activeTab === 'tutorials' ? 'active' : ''}`}
+          onClick={() => setActiveTab('tutorials')}
+        >
+          <Video size={17} /> Tutorials ({tutorials.length})
         </button>
         <button
           className={`admin-tab-btn ${activeTab === 'collections' ? 'active' : ''}`}
@@ -3648,6 +3903,88 @@ function AdminPanel({
         </>
         );
       })()}
+
+      {/* Tutorials Tab */}
+      {activeTab === 'tutorials' && (
+        <>
+          <div className="admin-stats">
+            <div className="admin-stat"><Video size={20} /><div><b>{tutorials.length}</b><span>Total Videos</span></div></div>
+            <div className="admin-stat"><Eye size={20} /><div><b>{tutorials.filter((t) => t.is_published).length}</b><span>Published</span></div></div>
+            <div className="admin-stat"><FolderHeart size={20} /><div><b>{new Set(tutorials.map((t) => t.category || 'Candle Care')).size}</b><span>Categories</span></div></div>
+          </div>
+
+          <div className="admin-collections-header">
+            <div>
+              <h3>Tutorial Videos Manager</h3>
+              <p>Add YouTube, Vimeo, MP4 links, or upload short videos directly. Published tutorials appear on the dedicated Tutorials page.</p>
+            </div>
+            <button className="button button-dark" onClick={() => setIsAddingTutorial(true)}>
+              <Plus size={16} /> Add Tutorial Video
+            </button>
+          </div>
+
+          <div className="admin-collections-grid">
+            {tutorials.length === 0 ? (
+              <div className="admin-empty-state">
+                <Video size={40} />
+                <h4>No tutorial videos added yet</h4>
+                <p>Click "Add Tutorial Video" to share candle care tips, wick trimming guides, or pouring behind-the-scenes videos.</p>
+                <button className="button button-dark" onClick={() => setIsAddingTutorial(true)}>
+                  <Plus size={16} /> Add your first tutorial
+                </button>
+              </div>
+            ) : (
+              tutorials.map((tut) => {
+                const embed = parseVideoEmbed(tut.video_url);
+                return (
+                  <div className="admin-collection-card" key={tut.id}>
+                    <div className="admin-tutorial-preview">
+                      {embed.type === 'video' ? (
+                        <video src={embed.src} controls playsInline preload="metadata" />
+                      ) : (
+                        <iframe
+                          src={embed.src}
+                          title={tut.title}
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                          allowFullScreen
+                          loading="lazy"
+                        />
+                      )}
+                    </div>
+                    <div className="admin-col-card-header">
+                      <div>
+                        <span className="admin-col-slug">{tut.category || 'Candle Care'}{tut.duration ? ` · ${tut.duration}` : ''}</span>
+                        <h3>{tut.title}</h3>
+                      </div>
+                      <button
+                        className={`admin-toggle ${tut.is_published ? 'on' : ''}`}
+                        onClick={() => handleToggleTutorialPublished(tut.id)}
+                        title={tut.is_published ? 'Published (Click to hide)' : 'Draft (Click to publish)'}
+                      >
+                        <Eye size={15} />
+                      </button>
+                    </div>
+                    <p className="admin-col-desc">{tut.description}</p>
+                    <div className="admin-col-footer">
+                      <span className={`admin-col-badge ${tut.is_published ? 'published' : 'draft'}`}>
+                        {tut.is_published ? 'Live on Tutorials Page' : 'Draft / Hidden'}
+                      </span>
+                      <div className="admin-col-actions">
+                        <button className="admin-action edit" onClick={() => setEditingTutorial(tut)}>
+                          <Pencil size={15} /> Edit
+                        </button>
+                        <button className="admin-action delete" onClick={() => handleDeleteTutorial(tut.id)}>
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </>
+      )}
 
       {/* Collections Tab */}
       {activeTab === 'collections' && (
@@ -4461,6 +4798,58 @@ function AdminPanel({
                 </div>
               </div>
             </div>
+
+            {/* 11. Tutorials Page */}
+            <div className="cms-card">
+              <div className="cms-card-header">
+                <h4>11. Tutorials Page</h4>
+                <span>Headings &amp; intro copy for the Candle Care &amp; Video Tutorials page</span>
+              </div>
+              <div className="cms-row-2">
+                <div className="cms-field">
+                  <label>Tutorials Hero Eyebrow</label>
+                  <input
+                    type="text"
+                    value={cmsForm.tutorialHeroEyebrow}
+                    onChange={(e) => setCmsForm({ ...cmsForm, tutorialHeroEyebrow: e.target.value })}
+                  />
+                </div>
+                <div className="cms-field">
+                  <label>Tutorials Hero Title</label>
+                  <input
+                    type="text"
+                    value={cmsForm.tutorialHeroTitle}
+                    onChange={(e) => setCmsForm({ ...cmsForm, tutorialHeroTitle: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="cms-field">
+                <label>Tutorials Hero Description</label>
+                <textarea
+                  rows={2}
+                  value={cmsForm.tutorialHeroText}
+                  onChange={(e) => setCmsForm({ ...cmsForm, tutorialHeroText: e.target.value })}
+                />
+              </div>
+              <div className="cms-row-2">
+                <div className="cms-field">
+                  <label>Video Library Kicker</label>
+                  <input
+                    type="text"
+                    value={cmsForm.tutorialSectionKicker}
+                    onChange={(e) => setCmsForm({ ...cmsForm, tutorialSectionKicker: e.target.value })}
+                  />
+                </div>
+                <div className="cms-field">
+                  <label>Video Library Heading</label>
+                  <input
+                    type="text"
+                    value={cmsForm.tutorialSectionTitle}
+                    onChange={(e) => setCmsForm({ ...cmsForm, tutorialSectionTitle: e.target.value })}
+                  />
+                </div>
+              </div>
+            </div>
           </div>
 
           <div className="admin-cms-bottom-bar">
@@ -4505,7 +4894,188 @@ function AdminPanel({
         showToast={showToast}
       />
     )}
+
+    {(editingTutorial || isAddingTutorial) && (
+      <TutorialEditModal
+        tutorial={editingTutorial}
+        onClose={() => { setEditingTutorial(null); setIsAddingTutorial(false); }}
+        onSave={handleSaveTutorial}
+        showToast={showToast}
+      />
+    )}
   </div>;
+}
+
+function TutorialEditModal({
+  tutorial,
+  onClose,
+  onSave,
+  showToast,
+}: {
+  tutorial: TutorialVideo | null;
+  onClose: () => void;
+  onSave: (tut: TutorialVideo) => void;
+  showToast: (msg: string) => void;
+}) {
+  const isEditing = !!tutorial;
+  const videoFileRef = React.useRef<HTMLInputElement>(null);
+  const [title, setTitle] = useState(tutorial?.title ?? '');
+  const [category, setCategory] = useState(tutorial?.category ?? 'Candle Care');
+  const [duration, setDuration] = useState(tutorial?.duration ?? '');
+  const [videoUrl, setVideoUrl] = useState(tutorial?.video_url ?? '');
+  const [description, setDescription] = useState(tutorial?.description ?? '');
+  const [isPublished, setIsPublished] = useState(tutorial?.is_published ?? true);
+
+  const handleVideoFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('video/')) {
+      showToast('Please select a valid video file (MP4, WebM, MOV).');
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      showToast('For browser storage, uploaded video files must be under 4MB. For longer videos, paste a YouTube or MP4 URL!');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setVideoUrl(reader.result);
+        showToast('Video loaded! Click Save Tutorial to publish.');
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) {
+      showToast('Please enter a tutorial title.');
+      return;
+    }
+    if (!videoUrl.trim()) {
+      showToast('Please paste a YouTube/Vimeo/MP4 video URL or upload a video file.');
+      return;
+    }
+    onSave({
+      id: tutorial?.id ?? `tut_${Date.now()}`,
+      title: title.trim(),
+      category: category.trim() || 'Candle Care',
+      duration: duration.trim() || undefined,
+      video_url: videoUrl.trim(),
+      description: description.trim() || 'Step-by-step candle care and studio guide.',
+      is_published: isPublished,
+      created_at: tutorial?.created_at ?? new Date().toISOString(),
+    });
+  };
+
+  return (
+    <div className="product-modal-backdrop" onClick={onClose}>
+      <div className="collection-modal-box" onClick={(e) => e.stopPropagation()}>
+        <div className="product-modal-header">
+          <div>
+            <h2>{isEditing ? 'Edit Tutorial Video' : 'Add Tutorial Video'}</h2>
+            <p>Paste a YouTube, YouTube Shorts, Vimeo, or MP4 link, or upload a short video clip.</p>
+          </div>
+          <button className="icon-button" onClick={onClose}><X size={18} /></button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="collection-form">
+          <div className="collection-form-scrollable">
+            <div className="field">
+              <label>Tutorial Title *</label>
+              <input
+                type="text"
+                placeholder="e.g. How to Trim Your Wick for a Clean, Even Burn"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="field-group-2">
+              <div className="field">
+                <label>Category</label>
+                <select value={category} onChange={(e) => setCategory(e.target.value)}>
+                  <option value="Candle Care">Candle Care</option>
+                  <option value="Studio Process">Studio Process</option>
+                  <option value="Gifting & Styling">Gifting &amp; Styling</option>
+                  <option value="Scent Pairing">Scent Pairing</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>Duration (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="e.g. 2:45"
+                  value={duration}
+                  onChange={(e) => setDuration(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="field">
+              <label>Video URL (YouTube, Vimeo, or MP4) *</label>
+              <input
+                type="text"
+                placeholder="https://www.youtube.com/watch?v=... or https://.../video.mp4"
+                value={videoUrl.startsWith('data:video/') ? '(Uploaded local video file ready)' : videoUrl}
+                onChange={(e) => setVideoUrl(e.target.value)}
+                required
+              />
+              <div className="tutorial-upload-row">
+                <button
+                  type="button"
+                  className="picker-quick-btn"
+                  onClick={() => videoFileRef.current?.click()}
+                >
+                  <Upload size={14} /> Or upload video file from device (max 4MB)
+                </button>
+                <input
+                  ref={videoFileRef}
+                  type="file"
+                  accept="video/mp4,video/webm,video/quicktime"
+                  onChange={handleVideoFileUpload}
+                  style={{ display: 'none' }}
+                />
+              </div>
+            </div>
+
+            <div className="field">
+              <label>Description</label>
+              <textarea
+                rows={3}
+                placeholder="Explain what customers will learn in this tutorial..."
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+            </div>
+
+            <div className="field-checkbox-row">
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={isPublished}
+                  onChange={(e) => setIsPublished(e.target.checked)}
+                />
+                <span><strong>Publish on Tutorials Page</strong> (immediately visible to customers)</span>
+              </label>
+            </div>
+          </div>
+
+          <div className="product-modal-actions">
+            <button type="button" className="button button-outline" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" className="button button-dark">
+              <Check size={16} /> Save Tutorial
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
 }
 
 function CollectionEditModal({

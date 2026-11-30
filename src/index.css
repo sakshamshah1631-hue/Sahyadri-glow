@@ -6576,3 +6576,381 @@ body,
     font-size: 1.05rem !important;
   }
 }
+
+
+/* ==========================================================================
+   TUTORIALS PAGE & VIDEO PLAYER CARDS
+   ========================================================================== */
+.tutorials-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 28px;
+  margin-top: 12px;
+}
+
+.tutorial-card {
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  transition: var(--transition);
+}
+
+.tutorial-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--amber);
+}
+
+.tutorial-video-frame,
+.admin-tutorial-preview {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #1a1714;
+  overflow: hidden;
+}
+
+.admin-tutorial-preview {
+  border-radius: 8px;
+  margin-bottom: 14px;
+}
+
+.tutorial-video-frame iframe,
+.tutorial-video-frame video,
+.admin-tutorial-preview iframe,
+.admin-tutorial-preview video {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  object-fit: cover;
+}
+
+.tutorial-card-body {
+  padding: 20px 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tutorial-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tutorial-category-pill {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(200, 149, 109, 0.14);
+  color: var(--amber-dark);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.tutorial-duration {
+  font-size: 0.78rem;
+  color: var(--mocha-light);
+  font-weight: 500;
+}
+
+.tutorial-card-body h3 {
+  font-family: var(--font-serif);
+  font-size: 1.45rem;
+  font-weight: 600;
+  color: var(--charcoal);
+  line-height: 1.25;
+}
+
+.tutorial-card-body p {
+  font-size: 0.92rem;
+  color: var(--mocha);
+  line-height: 1.6;
+}
+
+.tutorial-upload-row {
+  margin-top: 8px;
+}
+
+/* ==========================================================================
+   ADMIN PANEL MOBILE LAYOUT & RESPONSIVENESS (<= 768px)
+   ========================================================================== */
+@media (max-width: 768px) {
+  .tutorials-grid {
+    grid-template-columns: 1fr !important;
+    gap: 20px !important;
+  }
+
+  .tutorial-card-body {
+    padding: 16px !important;
+  }
+
+  /* Admin Panel Header */
+  .admin-panel-shell {
+    overflow-x: hidden;
+  }
+
+  .admin-header {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 14px !important;
+    padding: 14px 16px !important;
+  }
+
+  .admin-header-left {
+    gap: 12px !important;
+  }
+
+  .admin-header-logo {
+    width: 44px !important;
+    height: 44px !important;
+  }
+
+  .admin-header-left h1 {
+    font-size: 1.35rem !important;
+  }
+
+  .admin-header-actions {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    width: 100% !important;
+  }
+
+  .admin-product-btn-group,
+  .admin-cms-actions {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    width: 100% !important;
+  }
+
+  .admin-header-actions .button,
+  .admin-product-btn-group .button,
+  .admin-cms-actions .button {
+    flex: 1 1 auto !important;
+    justify-content: center !important;
+    padding: 10px 12px !important;
+    font-size: 0.82rem !important;
+  }
+
+  .admin-exit-button {
+    width: 100% !important;
+    justify-content: center !important;
+    padding: 10px 14px !important;
+  }
+
+  /* Admin Content Container */
+  .admin-content {
+    padding: 16px 14px 40px !important;
+  }
+
+  /* Swipeable Horizontal Admin Tabs */
+  .admin-tab-nav {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    scrollbar-width: none !important;
+    gap: 8px !important;
+    padding-bottom: 8px !important;
+    margin-bottom: 18px !important;
+  }
+
+  .admin-tab-nav::-webkit-scrollbar {
+    display: none !important;
+  }
+
+  .admin-tab-btn {
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+    padding: 9px 14px !important;
+    font-size: 0.82rem !important;
+    border-radius: 999px !important;
+  }
+
+  /* 2x2 Compact Stats Grid */
+  .admin-stats {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+    margin-bottom: 20px !important;
+  }
+
+  .admin-stat {
+    padding: 14px 12px !important;
+    gap: 10px !important;
+    border-radius: 10px !important;
+  }
+
+  .admin-stat b {
+    font-size: 1.25rem !important;
+  }
+
+  .admin-stat span {
+    font-size: 0.74rem !important;
+  }
+
+  /* Admin Product Rows as Clean Mobile Cards */
+  .admin-table {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 12px !important;
+  }
+
+  .admin-row {
+    display: grid !important;
+    grid-template-columns: 56px 1fr !important;
+    grid-template-areas:
+      'img info'
+      'price stock'
+      'toggles actions' !important;
+    gap: 10px 12px !important;
+    padding: 14px !important;
+    border-radius: 12px !important;
+    align-items: center !important;
+  }
+
+  .admin-row-image {
+    grid-area: img;
+  }
+
+  .admin-row-info {
+    grid-area: info;
+    min-width: 0;
+  }
+
+  .admin-row-info h3 {
+    font-size: 1rem !important;
+  }
+
+  .admin-row-price {
+    grid-area: price;
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+  }
+
+  .admin-row-stock {
+    grid-area: stock;
+    text-align: right !important;
+  }
+
+  .admin-row-toggles {
+    grid-area: toggles;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+
+  .admin-toggle,
+  .admin-action {
+    min-width: 34px !important;
+    min-height: 34px !important;
+  }
+
+  .admin-row-actions {
+    grid-area: actions;
+    justify-content: flex-end !important;
+    display: flex !important;
+    gap: 8px !important;
+  }
+
+  /* Admin Collections & Tutorials Grid */
+  .admin-collections-header {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 12px !important;
+  }
+
+  .admin-collections-header .button {
+    width: 100% !important;
+    justify-content: center !important;
+  }
+
+  .admin-collections-grid {
+    grid-template-columns: 1fr !important;
+    gap: 16px !important;
+  }
+
+  .admin-collection-card {
+    padding: 16px !important;
+  }
+
+  /* Admin Toolbar & Orders */
+  .admin-toolbar {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+  }
+
+  .admin-filters {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+
+  /* Admin Modals (ProductEditForm, CollectionEditModal, TutorialEditModal) */
+  .product-edit-modal,
+  .collection-modal-box {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 92dvh !important;
+    border-radius: 18px 18px 10px 10px !important;
+    padding: 18px 16px !important;
+    overflow-y: auto !important;
+  }
+
+  .product-edit-header-row {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 12px !important;
+  }
+
+  .product-mode-tabs {
+    width: 100% !important;
+    display: flex !important;
+    gap: 8px !important;
+  }
+
+  .product-mode-tab {
+    flex: 1 !important;
+    justify-content: center !important;
+  }
+
+  .edit-form-grid,
+  .field-group-2 {
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+  }
+
+  .collection-picker-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .edit-toggles {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 10px !important;
+  }
+
+  .edit-form-actions,
+  .product-modal-actions {
+    flex-direction: column-reverse !important;
+    gap: 10px !important;
+  }
+
+  .edit-form-actions .button,
+  .product-modal-actions .button {
+    width: 100% !important;
+    justify-content: center !important;
+  }
+}
