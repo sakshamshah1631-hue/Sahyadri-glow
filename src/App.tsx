@@ -243,8 +243,8 @@ const DEFAULT_SITE_CONTENT: SiteContent = {
   newLaunchHeroText: 'Discover our newest handcrafted scented candles, poured in small batches and ready to bring fresh warmth to your home.',
   newLaunchShopKicker: '02 / Newly launched',
   newLaunchShopTitle: 'Freshly launched rituals.',
-  newLaunchPopupTitle: 'Just Launched · New Arrivals',
-  newLaunchPopupText: 'Our newest small-batch Sahyadri Glow candles are now live. Be among the first to bring these freshly poured fragrances home.',
+  newLaunchPopupTitle: 'Upcoming Candles · Sneak Peek',
+  newLaunchPopupText: 'Preview our upcoming small-batch Sahyadri Glow candles currently curing in our studio. Be the first to explore what arrives next.',
   tutorialHeroEyebrow: 'Candle Care & Studio Tutorials',
   tutorialHeroTitle: 'Learn the art of the slow glow.',
   tutorialHeroText: 'Watch step-by-step video guides on wick trimming, first-burn rituals, scent pairing, and behind-the-scenes candle pouring.',
@@ -725,12 +725,12 @@ function App() {
 
     let popupTimer: number | undefined;
     try {
-      const seenPopup = sessionStorage.getItem('sahyadri_new_launch_popup_seen');
-      if (!seenPopup && window.location.hash !== '#new-launch') {
+      const seenPopup = sessionStorage.getItem('sahyadri_upcoming_popup_seen');
+      if (!seenPopup && window.location.hash !== '#upcoming') {
         popupTimer = window.setTimeout(() => {
           setIsNewLaunchPopupOpen(true);
           try {
-            sessionStorage.setItem('sahyadri_new_launch_popup_seen', '1');
+            sessionStorage.setItem('sahyadri_upcoming_popup_seen', '1');
           } catch {
             // ignore
           }
@@ -771,10 +771,11 @@ function App() {
     });
   }, [products, activePage]);
 
-  const upcomingCount = useMemo(
-    () => products.filter((p) => p.is_upcoming && p.is_published !== false).length,
+  const upcomingProducts = useMemo(
+    () => products.filter((p) => p.is_upcoming && p.is_published !== false),
     [products]
   );
+  const upcomingCount = upcomingProducts.length;
 
   const newLaunchProducts = useMemo(
     () => products.filter((p) => p.is_new_launch && p.is_published !== false),
@@ -1587,19 +1588,19 @@ function App() {
 
       {isNewLaunchPopupOpen && (
         <div className="modal-backdrop new-launch-popup-backdrop" onClick={() => setIsNewLaunchPopupOpen(false)}>
-          <div className="new-launch-popup-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Newly Launched Candles">
-            <button className="modal-close" onClick={() => setIsNewLaunchPopupOpen(false)} aria-label="Close new launch announcement">
+          <div className="new-launch-popup-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Upcoming Candles">
+            <button className="modal-close" onClick={() => setIsNewLaunchPopupOpen(false)} aria-label="Close upcoming candles announcement">
               <X size={20} />
             </button>
             <div className="new-launch-popup-badge">
-              <Sparkles size={14} /> <span>Freshly Poured</span>
+              <Clock size={14} /> <span>Coming Soon</span>
             </div>
             <h2>{siteContent.newLaunchPopupTitle}</h2>
             <p className="new-launch-popup-text">{siteContent.newLaunchPopupText}</p>
 
-            {newLaunchProducts.length > 0 && (
+            {upcomingProducts.length > 0 && (
               <div className="new-launch-popup-grid">
-                {newLaunchProducts.slice(0, 3).map((prod) => {
+                {upcomingProducts.slice(0, 3).map((prod) => {
                   const { salePrice } = getProductPricing(prod);
                   return (
                     <button
@@ -1628,10 +1629,10 @@ function App() {
                 className="button button-dark"
                 onClick={() => {
                   setIsNewLaunchPopupOpen(false);
-                  switchPage('new-launch');
+                  switchPage('upcoming');
                 }}
               >
-                Explore Newly Launched Candles <ArrowRight size={16} />
+                Explore Our Upcoming Candles <ArrowRight size={16} />
               </button>
               <button
                 type="button"
