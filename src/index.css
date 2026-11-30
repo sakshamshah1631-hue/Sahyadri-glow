@@ -6372,3 +6372,207 @@ input, textarea, select {
     display: none;
   }
 }
+
+
+/* ==========================================================================
+   MOBILE COMFORT, FITTING & DECONGESTION POLISH (<= 768px)
+   ========================================================================== */
+html,
+body,
+.app-shell {
+  overflow-x: hidden;
+  max-width: 100%;
+}
+
+@media (max-width: 768px) {
+  /* Prevent any horizontal jitter & ensure airy side gutters */
+  .site-header {
+    padding: 10px 14px !important;
+    gap: 8px !important;
+  }
+
+  .brand-text {
+    font-size: clamp(1.08rem, 4.4vw, 1.32rem) !important;
+    letter-spacing: 0.03em !important;
+  }
+
+  .header-actions {
+    gap: 6px !important;
+    flex-shrink: 0;
+  }
+
+  .header-signin-btn {
+    padding: 6px 10px !important;
+    font-size: 0.76rem !important;
+    gap: 5px !important;
+  }
+
+  .header-user-btn {
+    padding: 5px 8px !important;
+    gap: 5px !important;
+    max-width: 118px;
+  }
+
+  .header-numeric-id {
+    display: none !important;
+  }
+
+  /* Comfortable mobile nav drawer */
+  .main-nav.is-open {
+    padding: 76px 22px 32px !important;
+    gap: 14px !important;
+  }
+
+  .main-nav.is-open button {
+    min-height: 44px;
+    padding: 10px 4px;
+    font-size: 1.05rem !important;
+    border-bottom: 1px solid var(--line-light);
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  /* Hero fitting: crisp candle visual on top, generous breathing room below */
+  .hero-section {
+    padding: 20px 16px 36px !important;
+    gap: 22px !important;
+  }
+
+  .hero-image-wrap {
+    order: -1 !important;
+    width: 100% !important;
+    aspect-ratio: 4 / 3 !important;
+    max-height: 300px !important;
+    border-radius: 16px !important;
+  }
+
+  .hero-image-caption {
+    bottom: 14px !important;
+    left: 16px !important;
+    font-size: 0.85rem !important;
+  }
+
+  .hero-actions .button {
+    min-height: 46px !important;
+  }
+
+  /* Balanced section padding & typography across all pages */
+  .section-padding,
+  .custom-collection-section,
+  .contact-section {
+    padding: 40px 16px !important;
+  }
+
+  .custom-collection-heading,
+  .collection-heading h2,
+  .blend-heading h2,
+  .story-card h2,
+  .contact-section h2 {
+    font-size: clamp(1.5rem, 6vw, 1.95rem) !important;
+    line-height: 1.2 !important;
+  }
+
+  .custom-collection-desc {
+    font-size: 0.92rem !important;
+    margin-bottom: 22px !important;
+  }
+
+  /* Product cards: clean spacing & 36px touch target */
+  .product-grid,
+  .mini-grid {
+    gap: 14px 12px !important;
+  }
+
+  .product-card {
+    padding: 9px !important;
+    border-radius: 14px !important;
+  }
+
+  .product-add-button {
+    width: 36px !important;
+    height: 36px !important;
+    min-height: 36px !important;
+  }
+
+  /* Signature blend card mobile fit */
+  .blend-feature img {
+    width: 100% !important;
+    aspect-ratio: 16 / 10 !important;
+    max-height: 230px !important;
+  }
+
+  .blend-actions {
+    flex-direction: column !important;
+    gap: 10px !important;
+  }
+
+  .blend-actions .button,
+  .blend-actions .text-button {
+    width: 100% !important;
+    justify-content: center !important;
+  }
+
+  /* Story emblem sized cleanly */
+  .story-art img {
+    width: 160px !important;
+    height: 160px !important;
+  }
+
+  /* Contact & Newsletter comfortable fit */
+  .contact-section {
+    gap: 28px !important;
+  }
+
+  .newsletter-form > div {
+    width: 100%;
+  }
+
+  /* Modals & Cart Drawer: clean mobile bottom-sheet / full-fit */
+  .modal-backdrop {
+    padding: 10px !important;
+    align-items: flex-end !important;
+  }
+
+  .product-modal,
+  .custom-box-modal,
+  .checkout-modal,
+  .new-launch-popup-modal {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 90dvh !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    border-radius: 20px 20px 12px 12px !important;
+  }
+
+  .product-modal-grid {
+    grid-template-columns: 1fr !important;
+    gap: 18px !important;
+    padding: 18px !important;
+  }
+
+  .cart-drawer {
+    width: 100% !important;
+    max-width: 100vw !important;
+  }
+
+  /* Footer breathing room above floating WhatsApp button */
+  .site-footer {
+    padding: 40px 18px 84px !important;
+  }
+}
+
+@media (max-width: 420px) {
+  .header-signin-btn span {
+    display: none !important;
+  }
+
+  .header-signin-btn {
+    padding: 7px !important;
+    border-radius: 50% !important;
+  }
+
+  .brand-text {
+    font-size: 1.05rem !important;
+  }
+}
