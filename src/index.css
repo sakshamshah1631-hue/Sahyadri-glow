@@ -633,14 +633,19 @@ input, textarea, select {
   position: relative;
   border-radius: var(--radius-lg);
   overflow: hidden;
-  aspect-ratio: 4/5;
+  aspect-ratio: 935 / 1024;
+  padding: 0;
+  border: none;
+  line-height: 0;
   box-shadow: var(--shadow-lg);
 }
 
 .hero-image-wrap img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  border: none;
   transition: transform 1.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
@@ -5406,15 +5411,26 @@ input, textarea, select {
 
   .hero-image-wrap {
     order: -1 !important;
-    border-radius: 16px !important;
+    width: 100% !important;
+    aspect-ratio: 935 / 1024 !important;
+    max-height: none !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
     overflow: hidden !important;
-    max-height: 320px !important;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08) !important;
+    line-height: 0 !important;
+    box-shadow: none !important;
   }
 
   .hero-image-wrap img {
+    display: block !important;
+    width: 100% !important;
     height: 100% !important;
     object-fit: cover !important;
+    border: none !important;
+    border-radius: 0 !important;
   }
 
   /* ── 3. Fragrance Wardrobe Section ── */
@@ -6790,18 +6806,29 @@ body,
     justify-content: space-between;
   }
 
-  /* Hero fitting: crisp candle visual on top, generous breathing room below */
+  /* Hero fitting: edge-to-edge full-screen visual in original aspect ratio on top */
   .hero-section {
-    padding: 20px 16px 36px !important;
-    gap: 22px !important;
+    margin-top: 0 !important;
+    border-radius: 0 !important;
+    padding: 0 0 32px !important;
+    gap: 20px !important;
+  }
+
+  .hero-copy {
+    padding: 0 16px !important;
   }
 
   .hero-image-wrap {
     order: -1 !important;
     width: 100% !important;
-    aspect-ratio: 4 / 3 !important;
-    max-height: 300px !important;
-    border-radius: 16px !important;
+    aspect-ratio: 935 / 1024 !important;
+    max-height: none !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
   }
 
   .hero-image-caption {
