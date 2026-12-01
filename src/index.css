@@ -412,9 +412,200 @@ input, textarea, select {
 .hero-actions {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 8px;
   flex-wrap: wrap;
-  margin-top: 8px;
+  margin-top: 10px;
+}
+
+.hero-cta {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 12px 7px 7px;
+  min-height: 45px;
+  border-radius: 999px;
+  font-size: 0.81rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.28s ease,
+    background 0.28s ease,
+    color 0.28s ease;
+}
+
+.hero-cta::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.24) 48%,
+    transparent 76%
+  );
+  transform: translateX(-125%);
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.hero-cta:hover::before {
+  transform: translateX(125%);
+}
+
+.hero-cta:hover {
+  transform: translateY(-2px);
+}
+
+.hero-cta:active {
+  transform: translateY(0);
+}
+
+.hero-cta-orb {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), background 0.28s ease, color 0.28s ease;
+}
+
+.hero-cta:hover .hero-cta-orb {
+  transform: scale(1.07);
+}
+
+.hero-cta-label {
+  position: relative;
+  z-index: 1;
+}
+
+.hero-cta-arrow {
+  flex-shrink: 0;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hero-cta:hover .hero-cta-arrow {
+  transform: translateX(4px);
+}
+
+.hero-cta-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  background: rgba(43, 37, 32, 0.08);
+  color: var(--charcoal);
+  border: 1px solid rgba(43, 37, 32, 0.14);
+  flex-shrink: 0;
+  transition: background 0.28s ease, color 0.28s ease, border-color 0.28s ease;
+}
+
+.hero-cta-badge-amber {
+  background: rgba(168, 120, 85, 0.16);
+  color: #7c4d2b;
+  border-color: rgba(168, 120, 85, 0.32);
+}
+
+.hero-cta-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #c87b42;
+  box-shadow: 0 0 0 0 rgba(200, 123, 66, 0.55);
+  animation: heroEmberPulse 2.1s infinite;
+}
+
+@keyframes heroEmberPulse {
+  0% { box-shadow: 0 0 0 0 rgba(200, 123, 66, 0.55); }
+  70% { box-shadow: 0 0 0 6px rgba(200, 123, 66, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(200, 123, 66, 0); }
+}
+
+.hero-cta-primary {
+  background: linear-gradient(135deg, #2b2520 0%, #3d3228 60%, #241e19 100%);
+  color: var(--cream);
+  border: 1px solid rgba(221, 184, 146, 0.36);
+  box-shadow: inset 0 1px 0 rgba(255, 248, 240, 0.14), 0 12px 26px -10px rgba(43, 37, 32, 0.48);
+}
+
+.hero-cta-primary .hero-cta-orb {
+  background: rgba(221, 184, 146, 0.16);
+  color: #ebd0b0;
+  border: 1px solid rgba(221, 184, 146, 0.28);
+}
+
+.hero-cta-primary:hover {
+  border-color: rgba(221, 184, 146, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 248, 240, 0.22), 0 16px 32px -10px rgba(43, 37, 32, 0.55);
+}
+
+.hero-cta-primary:hover .hero-cta-orb {
+  background: linear-gradient(135deg, #d7a67d, #b8825b);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.hero-cta-upcoming {
+  background: linear-gradient(135deg, #fdf8f0 0%, #f5e3cc 100%);
+  color: var(--charcoal);
+  border: 1px solid rgba(168, 120, 85, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 8px 20px -10px rgba(168, 120, 85, 0.42);
+}
+
+.hero-cta-upcoming .hero-cta-orb {
+  background: linear-gradient(135deg, #c8956d 0%, #a87855 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 10px -2px rgba(168, 120, 85, 0.45);
+}
+
+.hero-cta-upcoming:hover {
+  background: linear-gradient(135deg, #fefaf4 0%, #f7dbb9 100%);
+  border-color: var(--amber-dark);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 14px 28px -10px rgba(168, 120, 85, 0.52);
+}
+
+.hero-cta-tutorials {
+  background: linear-gradient(135deg, #ffffff 0%, #f6efe7 100%);
+  color: var(--charcoal);
+  border: 1px solid rgba(43, 37, 32, 0.2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 8px 20px -12px rgba(43, 37, 32, 0.25);
+}
+
+.hero-cta-tutorials .hero-cta-orb {
+  background: var(--charcoal);
+  color: var(--cream);
+  box-shadow: 0 4px 10px -3px rgba(43, 37, 32, 0.35);
+}
+
+.hero-cta-tutorials:hover {
+  background: #ffffff;
+  border-color: var(--charcoal);
+  box-shadow: 0 14px 28px -12px rgba(43, 37, 32, 0.32);
+}
+
+.hero-cta-tutorials:hover .hero-cta-orb {
+  background: var(--amber-dark);
+  color: #ffffff;
+}
+
+.hero-cta-tutorials:hover .hero-cta-badge {
+  background: var(--charcoal);
+  color: var(--cream);
+  border-color: var(--charcoal);
 }
 
 .hero-note {
@@ -3265,8 +3456,9 @@ input, textarea, select {
   }
 
   .hero-actions {
-    flex-direction: column;
-    align-items: stretch;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
   }
 
   .hero-actions .button {
@@ -5134,10 +5326,44 @@ input, textarea, select {
   }
 
   .hero-actions {
-    display: flex !important;
-    flex-direction: column !important;
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    align-items: stretch !important;
     gap: 10px !important;
     margin-bottom: 24px !important;
+  }
+
+  .hero-cta-primary {
+    grid-column: 1 / -1 !important;
+    width: 100% !important;
+    min-height: 50px !important;
+  }
+
+  .hero-cta-upcoming,
+  .hero-cta-tutorials {
+    width: 100% !important;
+    height: 100% !important;
+    min-width: 0 !important;
+    min-height: 48px !important;
+    padding: 8px 10px 8px 8px !important;
+    gap: 6px !important;
+    font-size: clamp(0.75rem, 3.2vw, 0.84rem) !important;
+    white-space: normal !important;
+    line-height: 1.18 !important;
+    text-align: left !important;
+  }
+
+  .hero-cta-upcoming .hero-cta-orb,
+  .hero-cta-tutorials .hero-cta-orb {
+    width: 24px !important;
+    height: 24px !important;
+  }
+
+  .hero-cta-badge {
+    min-width: 19px !important;
+    height: 19px !important;
+    padding: 0 5px !important;
+    font-size: 0.68rem !important;
   }
 
   .hero-actions .button {
@@ -6562,7 +6788,8 @@ body,
     font-size: 0.85rem !important;
   }
 
-  .hero-actions .button {
+  .hero-actions .button,
+  .hero-actions .hero-cta {
     min-height: 46px !important;
   }
 

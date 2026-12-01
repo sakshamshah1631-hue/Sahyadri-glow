@@ -139,7 +139,9 @@ export type SiteContent = {
   heroTitle: string;
   heroText: string;
   heroPrimaryBtn: string;
-  heroSecondaryBtn: string;
+  heroSecondaryBtn?: string;
+  heroUpcomingBtn?: string;
+  heroTutorialsBtn?: string;
   heroFounderNote: string;
   // Fragrance Wardrobe
   wardrobeKicker: string;
@@ -201,7 +203,8 @@ const DEFAULT_SITE_CONTENT: SiteContent = {
   heroTitle: 'Bring the essence of Sahyadri home.',
   heroText: 'Thoughtfully crafted scented candles that transform everyday moments into warm, beautiful rituals.',
   heroPrimaryBtn: 'Shop our candles',
-  heroSecondaryBtn: 'Explore fragrances',
+  heroUpcomingBtn: 'Upcoming Candles',
+  heroTutorialsBtn: 'Tutorials',
   heroFounderNote: 'Handcrafted in small batches by Harshali V. Mehta',
   wardrobeKicker: '01 / Fragrance wardrobe',
   wardrobeTitle: 'A little luxury for every mood.',
@@ -1550,11 +1553,37 @@ function App() {
             <h1>{siteContent.heroTitle}</h1>
             <p className="hero-text">{siteContent.heroText}</p>
             <div className="hero-actions">
-              <button className="button button-dark" onClick={scrollToShop}>
-                {siteContent.heroPrimaryBtn} <ArrowRight size={16} />
+              <button className="hero-cta hero-cta-primary" onClick={scrollToShop}>
+                <span className="hero-cta-orb" aria-hidden="true">
+                  <ShoppingBag size={14} />
+                </span>
+                <span className="hero-cta-label">{siteContent.heroPrimaryBtn || 'Shop our candles'}</span>
+                <ArrowRight size={15} className="hero-cta-arrow" aria-hidden="true" />
               </button>
-              <button className="text-button" onClick={() => navigate('fragrances')}>
-                {siteContent.heroSecondaryBtn} <ArrowRight size={16} />
+              <button className="hero-cta hero-cta-upcoming" onClick={() => switchPage('upcoming')}>
+                <span className="hero-cta-orb" aria-hidden="true">
+                  <Sparkles size={14} />
+                </span>
+                <span className="hero-cta-label">{siteContent.heroUpcomingBtn || 'Upcoming Candles'}</span>
+                {upcomingCount > 0 ? (
+                  <span className="hero-cta-badge hero-cta-badge-amber">
+                    <span className="hero-cta-dot" aria-hidden="true" />
+                    {upcomingCount}
+                  </span>
+                ) : (
+                  <ArrowRight size={14} className="hero-cta-arrow" aria-hidden="true" />
+                )}
+              </button>
+              <button className="hero-cta hero-cta-tutorials" onClick={() => switchPage('tutorials')}>
+                <span className="hero-cta-orb" aria-hidden="true">
+                  <Play size={12} fill="currentColor" style={{ marginLeft: 1 }} />
+                </span>
+                <span className="hero-cta-label">{siteContent.heroTutorialsBtn || 'Tutorials'}</span>
+                {publishedTutorials.length > 0 ? (
+                  <span className="hero-cta-badge">{publishedTutorials.length}</span>
+                ) : (
+                  <ArrowRight size={14} className="hero-cta-arrow" aria-hidden="true" />
+                )}
               </button>
             </div>
             <div className="hero-note"><span className="note-line" /> <span>{siteContent.heroFounderNote}</span></div>
@@ -4575,13 +4604,21 @@ function AdminPanel({
                   />
                 </div>
                 <div className="cms-field">
-                  <label>Secondary Button Text</label>
+                  <label>Upcoming Candles Button Text</label>
                   <input
                     type="text"
-                    value={cmsForm.heroSecondaryBtn}
-                    onChange={(e) => setCmsForm({ ...cmsForm, heroSecondaryBtn: e.target.value })}
+                    value={cmsForm.heroUpcomingBtn ?? 'Upcoming Candles'}
+                    onChange={(e) => setCmsForm({ ...cmsForm, heroUpcomingBtn: e.target.value })}
                   />
                 </div>
+              </div>
+              <div className="cms-field">
+                <label>Tutorials Button Text</label>
+                <input
+                  type="text"
+                  value={cmsForm.heroTutorialsBtn ?? 'Tutorials'}
+                  onChange={(e) => setCmsForm({ ...cmsForm, heroTutorialsBtn: e.target.value })}
+                />
               </div>
               <div className="cms-field">
                 <label>Founder Note / Byline</label>
