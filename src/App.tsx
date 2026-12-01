@@ -49,7 +49,6 @@ import {
   Zap,
 } from 'lucide-react';
 import {
-  checkServerBackendAvailable,
   fetchOrdersFromServer,
   fetchSharedStoreFromServer,
   patchOrderStatusOnServer,
@@ -919,6 +918,21 @@ function App() {
     };
     void initProducts();
 
+    // Automatically keep all connected PC & mobile browsers in sync
+    const syncLatest = async () => {
+      if (document.hidden) return;
+      const prods = await fetchAllProducts();
+      if (isMounted) setProducts(prods);
+    };
+    const syncTimer = window.setInterval(() => {
+      void syncLatest();
+    }, 20000);
+    const handleVisibilityOrFocus = () => {
+      if (!document.hidden) void syncLatest();
+    };
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
     const handleHashChange = () => {
       if (window.location.hash === '#upcoming') {
         setActivePage('upcoming');
@@ -952,6 +966,9 @@ function App() {
 
     return () => {
       isMounted = false;
+      window.clearInterval(syncTimer);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       if (popupTimer) window.clearTimeout(popupTimer);
       window.removeEventListener('hashchange', handleHashChange);
     };
@@ -3418,8 +3435,15 @@ function AdminLogin({ onClose, onSuccess, showToast }: { onClose: () => void; on
     }
 
     const newHash = await sha256(newPassword);
+    const prevHash = localStorage.getItem('sahyadri_owner_password_hash') || DEFAULT_OWNER_PASSWORD_HASH;
+    await saveSharedStoreToServer(
+      {
+        ownerPasswordHash: newHash,
+        updatedAt: new Date().toISOString(),
+      },
+      prevHash
+    );
     localStorage.setItem('sahyadri_owner_password_hash', newHash);
-    void syncStoreConfigToCloud({ ownerPasswordHash: newHash });
 
     setPassword(newPassword);
     setMode('login');
@@ -3597,25 +3621,27 @@ function AdminPanel({
   const [orderSearchQuery, setOrderSearchQuery] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<'all' | 'pending' | 'confirmed' | 'delivered'>('all');
   const [loadingOrders, setLoadingOrders] = useState(false);
-  const [cloudStatus, setCloudStatus] = useState<'checking' | 'connected' | 'local-only'>('checking');
-  const [isSyncingCloud, setIsSyncingCloud] = useState(false);
-  const backupImportRef = React.useRef<HTMLInputElement>(null);
-
-  const checkCloudConnection = async () => {
-    const ok = await checkServerBackendAvailable(true);
-    setCloudStatus(ok ? 'connected' : 'local-only');
-    return ok;
-  };
 
   const loadProducts = async () => {
     setLoading(true);
     let prods: Product[] = [];
+    let localProdsBefore: Product[] = [];
+    try {
+      localProdsBefore = JSON.parse(localStorage.getItem(PRODUCTS_STORAGE_KEY) ?? '[]') as Product[];
+    } catch {
+      localProdsBefore = [];
+    }
+
     const serverStore = await fetchSharedStoreFromServer();
     if (serverStore) {
+      const serverProds = Array.isArray(serverStore.products) ? (serverStore.products as Product[]) : [];
+      const deletedSet = new Set(Array.isArray(serverStore.deletedIds) ? serverStore.deletedIds : []);
+      const serverIds = new Set(serverProds.map((p) => p.id));
+      const unsyncedLocal = localProdsBefore.filter((p) => !serverIds.has(p.id) && !deletedSet.has(p.id));
+
       applyServerStoreToLocal(serverStore);
-      if (Array.isArray(serverStore.products)) {
-        prods = [...serverStore.products];
-      }
+      prods = [...unsyncedLocal, ...serverProds];
+
       if (Array.isArray(serverStore.collections)) {
         onUpdateCollections(serverStore.collections);
       }
@@ -3627,13 +3653,17 @@ function AdminPanel({
         onUpdateSiteContent(mergedCms);
         setCmsForm(mergedCms);
       }
-    } else {
-      try {
-        const localCustom = JSON.parse(localStorage.getItem(PRODUCTS_STORAGE_KEY) ?? '[]') as Product[];
-        prods = [...localCustom];
-      } catch {
-        prods = [...fallbackProducts];
+
+      if (unsyncedLocal.length > 0) {
+        try {
+          localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(prods));
+        } catch {
+          // ignore
+        }
+        void syncStoreConfigToCloud({ products: prods });
       }
+    } else {
+      prods = localProdsBefore.length > 0 ? [...localProdsBefore] : [...fallbackProducts];
     }
 
     const cleaned = filterBrandNewProducts(prods);
@@ -3668,98 +3698,30 @@ function AdminPanel({
     setLoadingOrders(false);
   };
 
-  const handleSyncLocalToCloud = async (quiet = false) => {
-    setIsSyncingCloud(true);
-    try {
-      const isOk = await checkCloudConnection();
-      if (!isOk) {
-        if (!quiet) showToast('Server backend (/api/store) is not active on this static deploy. Use Backup Export/Import or start with node server.mjs.');
-        return;
-      }
-
-      const synced = await syncStoreConfigToCloud({
-        collections: customCollections,
-        upcomingIds: getUpcomingIdMap(),
-        tutorials,
-        siteContent: cmsForm,
-      });
-
-      await loadProducts();
-      await onProductsUpdated?.();
-      if (!quiet) {
-        showToast(synced ? 'All products, folders & tutorials synced across all devices!' : 'Sync check finished.');
-      }
-    } finally {
-      setIsSyncingCloud(false);
-    }
-  };
-
-  const handleExportStoreBackup = () => {
-    try {
-      const data = {
-        products: JSON.parse(localStorage.getItem(PRODUCTS_STORAGE_KEY) ?? '[]'),
-        collections: customCollections,
-        upcomingIds: getUpcomingIdMap(),
-        deletedIds: Array.from(getDeletedIdSet()),
-        tutorials,
-        siteContent: cmsForm,
-        exportedAt: new Date().toISOString(),
-      };
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `sahyadri-glow-store-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showToast('Store backup (.json) downloaded!');
-    } catch {
-      showToast('Could not export store backup.');
-    }
-  };
-
-  const handleImportStoreBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async () => {
-      try {
-        const parsed = JSON.parse(String(reader.result || '{}')) as StoreConfigPayload;
-        applyServerStoreToLocal(parsed);
-        if (Array.isArray(parsed.collections)) onUpdateCollections(parsed.collections);
-        if (Array.isArray(parsed.tutorials)) onUpdateTutorials(parsed.tutorials);
-        if (parsed.siteContent) {
-          const merged = { ...DEFAULT_SITE_CONTENT, ...parsed.siteContent };
-          onUpdateSiteContent(merged);
-          setCmsForm(merged);
-        }
-        await syncStoreConfigToCloud(parsed);
-        await loadProducts();
-        await onProductsUpdated?.();
-        showToast('Store backup imported & applied!');
-      } catch {
-        showToast('Invalid backup JSON file.');
-      }
-    };
-    reader.readAsText(file);
-  };
-
   useEffect(() => {
-    void checkCloudConnection();
     void loadProducts();
     void loadOrders();
 
     const handleSync = () => {
       void loadOrders();
     };
+    const handleFocusSync = () => {
+      if (!document.hidden) {
+        void loadProducts();
+        void loadOrders();
+      }
+    };
+    const adminPoll = window.setInterval(() => {
+      if (!document.hidden) void loadOrders();
+    }, 25000);
     window.addEventListener('sahyadri_orders_updated', handleSync);
     window.addEventListener('storage', handleSync);
+    window.addEventListener('focus', handleFocusSync);
     return () => {
+      window.clearInterval(adminPoll);
       window.removeEventListener('sahyadri_orders_updated', handleSync);
       window.removeEventListener('storage', handleSync);
+      window.removeEventListener('focus', handleFocusSync);
     };
   }, []);
 
@@ -3992,60 +3954,6 @@ function AdminPanel({
     </header>
 
     <div className="admin-content">
-      {/* Cross-Device Sync Banner */}
-      <div className={`admin-cloud-banner ${cloudStatus}`}>
-        <div className="admin-cloud-info">
-          <span className="admin-cloud-dot" />
-          <div>
-            <strong>
-              {cloudStatus === 'connected'
-                ? 'Cross-Device Sync Active (PC & All Mobile Devices)'
-                : cloudStatus === 'checking'
-                  ? 'Checking store server sync...'
-                  : 'Local Storage Mode (Static Host Detected)'}
-            </strong>
-            <p>
-              {cloudStatus === 'connected'
-                ? 'Products, combo packs, folders, videos & orders sync automatically across all phones & PCs.'
-                : 'Start with "node server.mjs" (Render Web Service) for live cross-device sync, or use Export/Import Backup below.'}
-            </p>
-          </div>
-        </div>
-        <div className="admin-cloud-actions" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-          {cloudStatus === 'connected' && (
-            <button
-              type="button"
-              className="button button-outline"
-              onClick={() => void handleSyncLocalToCloud(false)}
-              disabled={isSyncingCloud}
-            >
-              {isSyncingCloud ? 'Syncing...' : 'Sync All Devices'}
-            </button>
-          )}
-          <button
-            type="button"
-            className="button button-outline"
-            onClick={handleExportStoreBackup}
-          >
-            Export Backup
-          </button>
-          <button
-            type="button"
-            className="button button-dark"
-            onClick={() => backupImportRef.current?.click()}
-          >
-            Import Backup
-          </button>
-          <input
-            ref={backupImportRef}
-            type="file"
-            accept="application/json,.json"
-            onChange={handleImportStoreBackup}
-            style={{ display: 'none' }}
-          />
-        </div>
-      </div>
-
       {/* Navigation Tabs */}
       <div className="admin-tab-nav">
         <button
