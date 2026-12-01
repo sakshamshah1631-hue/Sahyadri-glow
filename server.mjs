@@ -289,6 +289,7 @@ async function serveGridFsMediaFile(req, res, fileName) {
 }
 
 const server = http.createServer(async (req, res) => {
+  try {
   const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   const pathname = decodeURIComponent(reqUrl.pathname);
 
@@ -378,6 +379,10 @@ const server = http.createServer(async (req, res) => {
       uploadStream.on('error', () => {
         if (!aborted) sendJson(res, 500, { error: 'Failed to save media to MongoDB GridFS' });
       });
+      req.on('error', () => {
+        aborted = true;
+        uploadStream.abort();
+      });
       return;
     }
 
@@ -405,6 +410,10 @@ const server = http.createServer(async (req, res) => {
     });
     writeStream.on('error', () => {
       if (!aborted) sendJson(res, 500, { error: 'Failed to save media file' });
+    });
+    req.on('error', () => {
+      aborted = true;
+      writeStream.destroy();
     });
     return;
   }
@@ -495,13 +504,27 @@ const server = http.createServer(async (req, res) => {
     'Cache-Control': ext === '.html' ? 'no-store' : 'public, max-age=31536000',
   });
   fs.createReadStream(targetPath).pipe(res);
+  } catch (err) {
+    console.error('Unhandled request error:', err?.message || err);
+    if (!res.headersSent) {
+      sendJson(res, 500, { error: 'Internal server error' });
+    }
+  }
 });
 
 server.requestTimeout = 0;
 server.headersTimeout = 60000;
 
-server.listen(PORT, () => {
-  console.log(`Sahyadri Glow server listening on port ${PORT}`);
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`Sahyadri Glow server listening on http://0.0.0.0:${PORT}`);
+});
+
+process.on('unhandledRejection', (err) => {
+  console.error('Unhandled rejection:', err);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught exception:', err);
 });
 
 process.on('SIGINT', async () => {

@@ -255,7 +255,6 @@ const UPCOMING_IDS_KEY = 'sahyadri_upcoming_ids_v3';
 const TUTORIALS_STORAGE_KEY = 'sahyadri_tutorials_v3';
 const DELETED_IDS_KEY = 'sahyadri_deleted_ids_v3';
 const STORE_CONFIG_SLUG = '__sahyadri_store_config_v3__';
-const FRESH_START_CUTOFF = new Date('2026-11-30T17:00:00Z').getTime();
 
 function getDeletedIdSet(): Set<string> {
   try {
@@ -281,11 +280,7 @@ function filterBrandNewProducts(prods: Product[]): Product[] {
   return prods.filter((p) => {
     if (p.slug === STORE_CONFIG_SLUG) return false;
     if (deleted.has(p.id)) return false;
-    if (LEGACY_SEED_KEYS.has(p.slug) || LEGACY_SEED_KEYS.has(p.id)) return false;
-    if (p.id.startsWith('prod_')) return true;
-    if (!p.created_at) return false;
-    const ts = new Date(p.created_at).getTime();
-    return Number.isFinite(ts) && ts >= FRESH_START_CUTOFF;
+    return true;
   });
 }
 
@@ -431,20 +426,6 @@ function applyUpcomingFlags(prods: Product[]): Product[] {
 }
 
 const DEFAULT_COLLECTIONS: CustomCollection[] = [];
-
-const LEGACY_SEED_KEYS = new Set([
-  'vanilla',
-  'rose',
-  't-rose',
-  'lavender',
-  'hawaiian',
-  'hawaiian-breeze',
-  'sandalwood',
-  'vanilla-lavender',
-  'vanilla-rose',
-  'vanilla-hawaiian',
-  'vanilla-hawaiian-breeze',
-]);
 
 function parseVideoEmbed(url: string): { type: 'youtube' | 'vimeo' | 'video'; src: string } {
   const trimmed = url.trim();
@@ -5686,6 +5667,7 @@ function ProductEditForm({
   const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [urlInput, setUrlInput] = useState('');
   const [formError, setFormError] = useState('');
+  const [slugEdited, setSlugEdited] = useState(isEditing);
   const [selectedFolderIds, setSelectedFolderIds] = useState<string[]>(() =>
     product
       ? collections.filter((c) => c.productIds.includes(product.id)).map((c) => c.id)
@@ -6004,11 +5986,37 @@ function ProductEditForm({
     }
 
     const cleanName = sanitizeInput(trimmedName);
-    const slugSource = (form.slug.trim() || cleanName)
+    const usedSlugs = new Set<string>();
+    for (const p of availableProducts) {
+      if (!product || p.id !== product.id) {
+        if (p.slug) usedSlugs.add(p.slug.toLowerCase());
+      }
+    }
+    try {
+      const localStored = JSON.parse(localStorage.getItem(PRODUCTS_STORAGE_KEY) ?? '[]') as Product[];
+      for (const p of localStored) {
+        if (!product || p.id !== product.id) {
+          if (p.slug) usedSlugs.add(p.slug.toLowerCase());
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    const baseInput = isEditing ? (form.slug.trim() || cleanName) : (slugEdited && form.slug.trim() ? form.slug.trim() : cleanName);
+    let slugBase = baseInput
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '');
-    const cleanSlug = slugSource.length >= 2 ? slugSource : `candle-${Date.now()}`;
+    if (slugBase.length < 2) slugBase = `candle-${Date.now().toString(36)}`;
+    let cleanSlug = slugBase;
+    if (usedSlugs.has(cleanSlug)) {
+      let counter = 2;
+      while (usedSlugs.has(`${slugBase}-${counter}`)) {
+        counter++;
+      }
+      cleanSlug = `${slugBase}-${counter}`;
+    }
     const cleanDescription = sanitizeInput(
       form.description.trim() ||
         (isCombo
@@ -6190,9 +6198,22 @@ function ProductEditForm({
             <input
               type="text"
               value={form.name}
-              onChange={(e) => update('name', e.target.value)}
+              onChange={(e) => {
+                const nextName = e.target.value;
+                setForm((prev) => {
+                  const autoSlug = nextName
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, '-')
+                    .replace(/^-+|-+$/g, '');
+                  return {
+                    ...prev,
+                    name: nextName,
+                    slug: !isEditing && !slugEdited ? autoSlug : prev.slug,
+                  };
+                });
+              }}
               required
-              placeholder={mode === 'combo' ? 'e.g. Festive Duo (Vanilla + Sandalwood)' : 'e.g. Vanilla'}
+              placeholder={mode === 'combo' ? 'e.g. Festive Duo (Vanilla + Sandalwood)' : 'e.g. Sahyadri Vanilla Jar'}
             />
           </label>
 
@@ -6336,8 +6357,11 @@ function ProductEditForm({
             <input
               type="text"
               value={form.slug}
-              onChange={(e) => update('slug', e.target.value)}
-              placeholder={mode === 'combo' ? 'festive-duo-pack' : 'vanilla'}
+              onChange={(e) => {
+                setSlugEdited(true);
+                update('slug', e.target.value);
+              }}
+              placeholder={mode === 'combo' ? 'festive-duo-pack' : 'auto-generated-from-name'}
             />
           </label>
 
