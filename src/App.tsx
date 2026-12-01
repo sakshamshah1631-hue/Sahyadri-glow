@@ -530,13 +530,19 @@ async function resolveIdbMediaUrl(src: string): Promise<string> {
 
 function SmartVideo({
   src,
+  style,
+  onLoadedMetadata,
+  autoPlay,
   ...props
 }: React.VideoHTMLAttributes<HTMLVideoElement> & { src: string }) {
   const [resolvedSrc, setResolvedSrc] = useState<string>(() =>
     src.startsWith('idb://') ? (idbMediaUrlCache.get(src) ?? '') : src
   );
+  const [videoRatio, setVideoRatio] = useState<number | null>(null);
+  const videoRef = React.useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
+    setVideoRatio(null);
     let active = true;
     if (!src.startsWith('idb://')) {
       setResolvedSrc(src);
@@ -555,7 +561,37 @@ function SmartVideo({
     };
   }, [src]);
 
-  return <video src={resolvedSrc || undefined} {...props} />;
+  useEffect(() => {
+    if (autoPlay && resolvedSrc && videoRef.current) {
+      void videoRef.current.play().catch(() => {});
+    }
+  }, [autoPlay, resolvedSrc]);
+
+  const handleLoadedMetadata = (e: React.SyntheticEvent<HTMLVideoElement>) => {
+    const vid = e.currentTarget;
+    if (vid.videoWidth > 0 && vid.videoHeight > 0) {
+      setVideoRatio(vid.videoWidth / vid.videoHeight);
+    }
+    if (autoPlay) {
+      void vid.play().catch(() => {});
+    }
+    onLoadedMetadata?.(e);
+  };
+
+  return (
+    <video
+      ref={videoRef}
+      src={resolvedSrc || undefined}
+      autoPlay={autoPlay}
+      onLoadedMetadata={handleLoadedMetadata}
+      data-orientation={videoRatio ? (videoRatio < 0.98 ? 'portrait' : 'landscape') : undefined}
+      style={{
+        ...(videoRatio ? ({ '--video-aspect': String(videoRatio) } as React.CSSProperties) : {}),
+        ...style,
+      }}
+      {...props}
+    />
+  );
 }
 
 function isVideoMedia(src: string): boolean {
@@ -568,7 +604,7 @@ function isVideoMedia(src: string): boolean {
   ) {
     return true;
   }
-  if (/\.(mp4|webm|mov|m4v|ogg)(\?.*)?$/i.test(trimmed)) return true;
+  if (/\.(mp4|webm|mov|m4v|3gp|avi|mkv|ogg)(\?.*)?$/i.test(trimmed)) return true;
   const parsed = parseVideoEmbed(trimmed);
   return parsed.type === 'youtube' || parsed.type === 'vimeo';
 }
@@ -2055,7 +2091,11 @@ function ProductCard({ product, onSelect, onAdd, compact = false }: { product: P
 
   return <article className={`product-card ${compact ? 'compact' : ''}`}>
     <div className="product-image-container">
-      <button className="product-image" onClick={() => onSelect(product)} aria-label={`View details for ${product.name} scented candle`}>
+      <button
+        className={`product-image ${currentIsVideo ? 'product-image-video-mode' : ''}`}
+        onClick={() => onSelect(product)}
+        aria-label={`View details for ${product.name} scented candle`}
+      >
         {currentIsVideo ? (
           currentEmbed && currentEmbed.type !== 'video' ? (
             <div className="card-video-placeholder">
@@ -2265,7 +2305,7 @@ function ProductModal({ product, onClose, onAdd }: { product: Product; onClose: 
                   src={currentMedia}
                   controls
                   playsInline
-                  preload="metadata"
+                  preload="auto"
                   className="modal-gallery-video"
                 />
               );

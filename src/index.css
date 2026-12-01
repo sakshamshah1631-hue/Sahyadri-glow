@@ -1714,8 +1714,8 @@ input, textarea, select {
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: 800px;
-  max-width: 92vw;
+  width: min(880px, 94vw);
+  height: min(88vh, 700px);
   max-height: 90vh;
   background: var(--cream);
   border-radius: var(--radius-lg);
@@ -3172,7 +3172,10 @@ input, textarea, select {
 .modal-gallery {
   display: flex;
   flex-direction: column;
-  background: #000;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: #181310;
   position: relative;
   user-select: none;
   touch-action: pan-y;
@@ -3180,13 +3183,15 @@ input, textarea, select {
 
 .modal-gallery-main {
   position: relative;
+  flex: 1 1 0%;
   width: 100%;
-  height: 100%;
-  min-height: 380px;
+  min-height: 0;
+  container-type: size;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  background: radial-gradient(circle at center, #2b221c 0%, #16110e 100%);
 }
 
 .modal-gallery-main img {
@@ -3440,7 +3445,36 @@ input, textarea, select {
 
   .product-modal {
     grid-template-columns: 1fr;
+    height: auto;
     max-height: 92vh;
+    overflow-y: auto;
+  }
+
+  .modal-gallery {
+    height: auto;
+    min-height: 0;
+  }
+
+  .modal-gallery-main {
+    flex: none;
+    container-type: normal;
+    height: auto;
+    min-height: 0;
+    max-height: 60dvh;
+  }
+
+  .modal-gallery-video {
+    width: 100%;
+    height: auto;
+    max-height: 60dvh;
+  }
+
+  .modal-gallery-video[data-orientation="portrait"],
+  .modal-gallery-video[data-orientation="landscape"] {
+    width: min(100%, calc(60dvh * var(--video-aspect, 1)));
+    height: auto;
+    max-width: 100%;
+    max-height: 60dvh;
   }
 
   .product-modal > img {
@@ -7824,12 +7858,41 @@ body,
 }
 
 /* Video Media Rendering in ProductCard, ProductModal & Admin 8-Media Grid */
+.product-image.product-image-video-mode {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: linear-gradient(145deg, #f3ece2 0%, #e7ddd0 100%) !important;
+}
+
 .product-image video {
   width: 100%;
   height: 100%;
+  max-width: 100%;
+  max-height: 100%;
   object-fit: contain;
-  background: #14100d;
+  background: transparent;
   display: block;
+}
+
+.product-image video[data-orientation="portrait"] {
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+  max-height: 100%;
+  aspect-ratio: var(--video-aspect);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(43, 37, 32, 0.14);
+}
+
+.product-image video[data-orientation="landscape"] {
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  aspect-ratio: var(--video-aspect);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(43, 37, 32, 0.14);
 }
 
 .card-video-placeholder {
@@ -7865,14 +7928,23 @@ body,
 
 .modal-gallery-video {
   width: 100%;
-  height: auto;
-  max-height: 70vh;
-  min-height: 200px;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
   border: none;
-  border-radius: 14px;
-  background: #14100d;
+  border-radius: 0;
+  background: #0e0b09;
   object-fit: contain;
   display: block;
+}
+
+.modal-gallery-video[data-orientation="portrait"],
+.modal-gallery-video[data-orientation="landscape"] {
+  width: min(100cqw, calc(100cqh * var(--video-aspect, 1)));
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  aspect-ratio: var(--video-aspect);
 }
 
 .modal-gallery-iframe {
@@ -8222,8 +8294,31 @@ body,
     padding: 18px 16px 24px !important;
   }
 
+  .modal-gallery {
+    height: auto !important;
+    min-height: 0 !important;
+  }
+
   .modal-gallery-main {
-    min-height: 230px !important;
+    flex: none !important;
+    container-type: normal !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: 60dvh !important;
+  }
+
+  .modal-gallery-main img {
+    width: 100% !important;
+    height: auto !important;
+    max-height: 60dvh !important;
+  }
+
+  .modal-gallery-video[data-orientation="portrait"],
+  .modal-gallery-video[data-orientation="landscape"] {
+    width: min(100%, calc(60dvh * var(--video-aspect, 1))) !important;
+    height: auto !important;
+    max-width: 100% !important;
+    max-height: 60dvh !important;
   }
 
   .add-button,
