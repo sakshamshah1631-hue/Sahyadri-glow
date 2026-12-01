@@ -2,9 +2,31 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { GridFSBucket, MongoClient } from 'mongodb';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+// Lightweight .env loader (does not override already-set platform env vars)
+const envPath = path.join(__dirname, '.env');
+if (fs.existsSync(envPath)) {
+  try {
+    const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eq = trimmed.indexOf('=');
+      if (eq === -1) continue;
+      const k = trimmed.slice(0, eq).trim();
+      const v = trimmed.slice(eq + 1).trim();
+      if (k && process.env[k] === undefined) {
+        process.env[k] = v;
+      }
+    }
+  } catch {
+    // ignore malformed .env
+  }
+}
 
 const PORT = Number(process.env.PORT || 3000);
 const DIST_DIR = path.join(__dirname, 'dist');
@@ -12,6 +34,8 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const MEDIA_DIR = path.join(DATA_DIR, 'media');
 const STORE_FILE = path.join(DATA_DIR, 'store.json');
 const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
+const MONGODB_URI = (process.env.MONGODB_URI || '').trim();
+const MONGODB_DB = (process.env.MONGODB_DB || 'sahyadri_glow').trim();
 
 // Default owner SHA-256 hash matches frontend DEFAULT_OWNER_PASSWORD_HASH
 const DEFAULT_OWNER_HASH =
@@ -20,6 +44,43 @@ const MAX_MEDIA_BYTES = 105 * 1024 * 1024; // 105MB ceiling for 100MB uploads
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
+
+let mongoClient = null;
+let mongoDb = null;
+let mongoBucket = null;
+let mongoConnectPromise = null;
+
+async function getMongo() {
+  if (!MONGODB_URI) return null;
+  if (mongoDb && mongoBucket) {
+    return { db: mongoDb, bucket: mongoBucket };
+  }
+  if (!mongoConnectPromise) {
+    mongoConnectPromise = (async () => {
+      try {
+        const client = new MongoClient(MONGODB_URI, {
+          serverSelectionTimeoutMS: 8000,
+        });
+        await client.connect();
+        const db = client.db(MONGODB_DB);
+        await db.command({ ping: 1 });
+        mongoClient = client;
+        mongoDb = db;
+        mongoBucket = new GridFSBucket(db, { bucketName: 'media' });
+        console.log(`Connected to MongoDB database: ${MONGODB_DB}`);
+        return { db: mongoDb, bucket: mongoBucket };
+      } catch (err) {
+        console.error('MongoDB connection error:', err?.message || err);
+        mongoConnectPromise = null;
+        return null;
+      }
+    })();
+  }
+  return mongoConnectPromise;
+}
+
+// Kick off background connection check at boot
+void getMongo();
 
 function readJson(filePath, fallback) {
   try {
@@ -37,32 +98,59 @@ function writeJsonAtomic(filePath, data) {
   fs.renameSync(tmp, filePath);
 }
 
-function getStore() {
-  const store = readJson(STORE_FILE, null);
-  if (store && typeof store === 'object') {
-    return {
-      products: Array.isArray(store.products) ? store.products : [],
-      collections: Array.isArray(store.collections) ? store.collections : [],
-      upcomingIds: store.upcomingIds && typeof store.upcomingIds === 'object' ? store.upcomingIds : {},
-      deletedIds: Array.isArray(store.deletedIds) ? store.deletedIds : [],
-      tutorials: Array.isArray(store.tutorials) ? store.tutorials : [],
-      siteContent: store.siteContent && typeof store.siteContent === 'object' ? store.siteContent : null,
-      ownerPasswordHash: store.ownerPasswordHash || DEFAULT_OWNER_HASH,
-      updatedAt: store.updatedAt || new Date().toISOString(),
-    };
-  }
-  const initial = {
-    products: [],
-    collections: [],
-    upcomingIds: {},
-    deletedIds: [],
-    tutorials: [],
-    siteContent: null,
-    ownerPasswordHash: DEFAULT_OWNER_HASH,
-    updatedAt: new Date().toISOString(),
+function normalizeStore(raw) {
+  return {
+    products: Array.isArray(raw?.products) ? raw.products : [],
+    collections: Array.isArray(raw?.collections) ? raw.collections : [],
+    upcomingIds: raw?.upcomingIds && typeof raw.upcomingIds === 'object' ? raw.upcomingIds : {},
+    deletedIds: Array.isArray(raw?.deletedIds) ? raw.deletedIds : [],
+    tutorials: Array.isArray(raw?.tutorials) ? raw.tutorials : [],
+    siteContent: raw?.siteContent && typeof raw.siteContent === 'object' ? raw.siteContent : null,
+    ownerPasswordHash: raw?.ownerPasswordHash || DEFAULT_OWNER_HASH,
+    updatedAt: raw?.updatedAt || new Date().toISOString(),
   };
-  writeJsonAtomic(STORE_FILE, initial);
-  return initial;
+}
+
+async function getStore() {
+  const mongo = await getMongo();
+  if (mongo) {
+    const doc = await mongo.db.collection('store_state').findOne({ _id: 'main' });
+    if (doc) {
+      return normalizeStore(doc);
+    }
+    const initial = normalizeStore(readJson(STORE_FILE, null));
+    await mongo.db.collection('store_state').updateOne(
+      { _id: 'main' },
+      { $set: { ...initial, _id: 'main' } },
+      { upsert: true }
+    );
+    return initial;
+  }
+
+  const fileStore = readJson(STORE_FILE, null);
+  const normalized = normalizeStore(fileStore);
+  if (!fileStore) {
+    writeJsonAtomic(STORE_FILE, normalized);
+  }
+  return normalized;
+}
+
+async function saveStore(nextStore) {
+  const clean = normalizeStore(nextStore);
+  const mongo = await getMongo();
+  if (mongo) {
+    await mongo.db.collection('store_state').updateOne(
+      { _id: 'main' },
+      { $set: { ...clean, _id: 'main' } },
+      { upsert: true }
+    );
+  }
+  try {
+    writeJsonAtomic(STORE_FILE, clean);
+  } catch {
+    // ignore local disk write issues if ephemeral fs
+  }
+  return clean;
 }
 
 function isAuthorizedOwner(req, store) {
@@ -88,6 +176,7 @@ const MIME_MAP = {
   '.mp4': 'video/mp4',
   '.webm': 'video/webm',
   '.mov': 'video/quicktime',
+  '.m4v': 'video/mp4',
   '.txt': 'text/plain; charset=utf-8',
   '.xml': 'application/xml; charset=utf-8',
   '.ico': 'image/x-icon',
@@ -126,7 +215,7 @@ function readBodyText(req, maxBytes = 25 * 1024 * 1024) {
   });
 }
 
-function serveMediaFile(req, res, filePath) {
+function serveLocalMediaFile(req, res, filePath) {
   if (!fs.existsSync(filePath)) {
     res.writeHead(404);
     res.end('Media not found');
@@ -162,37 +251,74 @@ function serveMediaFile(req, res, filePath) {
   }
 }
 
+async function serveGridFsMediaFile(req, res, fileName) {
+  const mongo = await getMongo();
+  if (!mongo) return false;
+  const files = await mongo.db.collection('media.files').find({ filename: fileName }).limit(1).toArray();
+  if (!files || files.length === 0) return false;
+  const fileDoc = files[0];
+  const ext = path.extname(fileName).toLowerCase();
+  const contentType = fileDoc.metadata?.contentType || MIME_MAP[ext] || 'application/octet-stream';
+  const totalSize = fileDoc.length;
+  const range = req.headers.range;
+
+  setSecurityHeaders(res);
+  if (range && typeof range === 'string') {
+    const parts = range.replace(/bytes=/, '').split('-');
+    const start = Math.max(0, parseInt(parts[0], 10) || 0);
+    const end = parts[1] ? Math.min(totalSize - 1, parseInt(parts[1], 10)) : totalSize - 1;
+    const chunkSize = end - start + 1;
+    res.writeHead(206, {
+      'Content-Range': `bytes ${start}-${end}/${totalSize}`,
+      'Accept-Ranges': 'bytes',
+      'Content-Length': chunkSize,
+      'Content-Type': contentType,
+      'Cache-Control': 'public, max-age=31536000',
+    });
+    mongo.bucket.openDownloadStreamByName(fileName, { start, end: end + 1 }).pipe(res);
+  } else {
+    res.writeHead(200, {
+      'Content-Length': totalSize,
+      'Content-Type': contentType,
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'public, max-age=31536000',
+    });
+    mongo.bucket.openDownloadStreamByName(fileName).pipe(res);
+  }
+  return true;
+}
+
 const server = http.createServer(async (req, res) => {
   const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   const pathname = decodeURIComponent(reqUrl.pathname);
 
   if (pathname === '/api/health' && req.method === 'GET') {
-    return sendJson(res, 200, { ok: true, backend: 'sahyadri-node-store' });
-  }
-
-  if (pathname === '/api/store' && req.method === 'GET') {
-    const store = getStore();
+    const mongo = await getMongo();
     return sendJson(res, 200, {
-      products: store.products,
-      collections: store.collections,
-      upcomingIds: store.upcomingIds,
-      deletedIds: store.deletedIds,
-      tutorials: store.tutorials,
-      siteContent: store.siteContent,
-      ownerPasswordHash: store.ownerPasswordHash,
-      updatedAt: store.updatedAt,
+      ok: true,
+      backend: 'sahyadri-node-store',
+      database: mongo ? 'mongodb' : 'local-file',
     });
   }
 
-  if (pathname === '/api/store' && req.method === 'PUT') {
-    const store = getStore();
-    if (!isAuthorizedOwner(req, store)) {
-      return sendJson(res, 401, { error: 'Unauthorized' });
-    }
+  if (pathname === '/api/store' && req.method === 'GET') {
     try {
+      const store = await getStore();
+      return sendJson(res, 200, store);
+    } catch {
+      return sendJson(res, 500, { error: 'Failed to load store' });
+    }
+  }
+
+  if (pathname === '/api/store' && req.method === 'PUT') {
+    try {
+      const store = await getStore();
+      if (!isAuthorizedOwner(req, store)) {
+        return sendJson(res, 401, { error: 'Unauthorized' });
+      }
       const raw = await readBodyText(req);
       const body = JSON.parse(raw);
-      const next = {
+      const next = await saveStore({
         ...store,
         ...(Array.isArray(body.products) ? { products: body.products } : {}),
         ...(Array.isArray(body.collections) ? { collections: body.collections } : {}),
@@ -204,8 +330,7 @@ const server = http.createServer(async (req, res) => {
           ? { ownerPasswordHash: body.ownerPasswordHash }
           : {}),
         updatedAt: new Date().toISOString(),
-      };
-      writeJsonAtomic(STORE_FILE, next);
+      });
       return sendJson(res, 200, { ok: true, updatedAt: next.updatedAt });
     } catch (err) {
       return sendJson(res, 400, { error: err?.message || 'Invalid JSON' });
@@ -213,7 +338,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === '/api/media' && req.method === 'POST') {
-    const store = getStore();
+    const store = await getStore();
     if (!isAuthorizedOwner(req, store)) {
       return sendJson(res, 401, { error: 'Unauthorized' });
     }
@@ -224,8 +349,39 @@ const server = http.createServer(async (req, res) => {
       ? rawExt
       : 'bin';
     const fileName = `media_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
-    const destPath = path.join(MEDIA_DIR, fileName);
+    const contentType = String(req.headers['content-type'] || MIME_MAP[`.${safeExt}`] || 'application/octet-stream');
 
+    const mongo = await getMongo();
+    if (mongo) {
+      let received = 0;
+      let aborted = false;
+      const uploadStream = mongo.bucket.openUploadStream(fileName, {
+        metadata: { contentType },
+      });
+
+      req.on('data', (chunk) => {
+        received += chunk.length;
+        if (received > MAX_MEDIA_BYTES) {
+          aborted = true;
+          uploadStream.abort();
+          sendJson(res, 413, { error: 'File exceeds 100MB limit' });
+          req.destroy();
+        }
+      });
+
+      req.pipe(uploadStream);
+      uploadStream.on('finish', () => {
+        if (!aborted) {
+          sendJson(res, 200, { url: `/api/media/${fileName}` });
+        }
+      });
+      uploadStream.on('error', () => {
+        if (!aborted) sendJson(res, 500, { error: 'Failed to save media to MongoDB GridFS' });
+      });
+      return;
+    }
+
+    const destPath = path.join(MEDIA_DIR, fileName);
     let received = 0;
     let aborted = false;
     const writeStream = fs.createWriteStream(destPath);
@@ -255,19 +411,25 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname.startsWith('/api/media/') && req.method === 'GET') {
     const safeFile = path.basename(pathname.slice('/api/media/'.length));
-    return serveMediaFile(req, res, path.join(MEDIA_DIR, safeFile));
+    const servedFromGridFs = await serveGridFsMediaFile(req, res, safeFile);
+    if (servedFromGridFs) return;
+    return serveLocalMediaFile(req, res, path.join(MEDIA_DIR, safeFile));
   }
 
   if (pathname === '/api/orders' && req.method === 'POST') {
     try {
       const raw = await readBodyText(req, 1024 * 1024);
       const order = JSON.parse(raw);
-      const orders = readJson(ORDERS_FILE, []);
       const record = {
         ...order,
         id: order.id || `ord_${Date.now()}`,
         created_at: order.created_at || new Date().toISOString(),
       };
+      const mongo = await getMongo();
+      if (mongo) {
+        await mongo.db.collection('orders').insertOne({ ...record });
+      }
+      const orders = readJson(ORDERS_FILE, []);
       orders.unshift(record);
       writeJsonAtomic(ORDERS_FILE, orders);
       return sendJson(res, 201, { ok: true, order: record });
@@ -277,15 +439,24 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === '/api/orders' && req.method === 'GET') {
-    const store = getStore();
+    const store = await getStore();
     if (!isAuthorizedOwner(req, store)) {
       return sendJson(res, 401, { error: 'Unauthorized' });
+    }
+    const mongo = await getMongo();
+    if (mongo) {
+      const docs = await mongo.db
+        .collection('orders')
+        .find({}, { projection: { _id: 0 } })
+        .sort({ created_at: -1 })
+        .toArray();
+      return sendJson(res, 200, docs);
     }
     return sendJson(res, 200, readJson(ORDERS_FILE, []));
   }
 
   if (pathname.startsWith('/api/orders/') && req.method === 'PATCH') {
-    const store = getStore();
+    const store = await getStore();
     if (!isAuthorizedOwner(req, store)) {
       return sendJson(res, 401, { error: 'Unauthorized' });
     }
@@ -293,6 +464,10 @@ const server = http.createServer(async (req, res) => {
     try {
       const raw = await readBodyText(req, 64 * 1024);
       const { status } = JSON.parse(raw);
+      const mongo = await getMongo();
+      if (mongo) {
+        await mongo.db.collection('orders').updateOne({ id: orderId }, { $set: { status } });
+      }
       const orders = readJson(ORDERS_FILE, []);
       const updated = orders.map((o) => (o.id === orderId ? { ...o, status } : o));
       writeJsonAtomic(ORDERS_FILE, updated);
@@ -324,4 +499,12 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`Sahyadri Glow server listening on port ${PORT}`);
+});
+
+process.on('SIGINT', async () => {
+  try {
+    await mongoClient?.close();
+  } finally {
+    process.exit(0);
+  }
 });
