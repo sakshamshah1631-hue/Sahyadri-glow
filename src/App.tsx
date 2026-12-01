@@ -465,9 +465,22 @@ function openMediaDb(): Promise<IDBDatabase> {
   });
 }
 
-async function saveVideoBlobToIdb(blob: Blob): Promise<string> {
+function isVideoFile(file: File): boolean {
+  if (file.type && file.type.startsWith('video/')) return true;
+  return /\.(mp4|webm|mov|m4v|3gp|avi|mkv)$/i.test(file.name);
+}
+
+function isImageFile(file: File): boolean {
+  if (file.type && file.type.startsWith('image/')) return true;
+  return /\.(png|jpe?g|webp|gif|heic|bmp|avif)$/i.test(file.name);
+}
+
+async function saveVideoBlobToIdb(
+  blob: Blob,
+  onProgress?: (percent: number, loadedBytes: number, totalBytes: number) => void
+): Promise<string> {
   if (blob instanceof File) {
-    const serverUrl = await uploadMediaFileToServer(blob, getActiveOwnerHash());
+    const serverUrl = await uploadMediaFileToServer(blob, getActiveOwnerHash(), onProgress);
     if (serverUrl) return serverUrl;
   }
   const key = `vid_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -5118,13 +5131,14 @@ function TutorialEditModal({
   const [isPublished, setIsPublished] = useState(tutorial?.is_published ?? true);
 
   const [isUploadingVideo, setIsUploadingVideo] = useState(false);
+  const [tutUploadProgress, setTutUploadProgress] = useState<{ percent: number; text: string } | null>(null);
 
   const handleVideoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (!file.type.startsWith('video/')) {
-      showToast('Please select a valid video file (MP4, WebM, MOV).');
+    if (!isVideoFile(file)) {
+      showToast('Please select a valid video file (MP4, WebM, MOV, MKV).');
       return;
     }
     if (file.size > MAX_VIDEO_UPLOAD_BYTES) {
@@ -5132,12 +5146,24 @@ function TutorialEditModal({
       return;
     }
     setIsUploadingVideo(true);
+    const totalMb = (file.size / (1024 * 1024)).toFixed(1);
+    setTutUploadProgress({ percent: 2, text: `Uploading 0.0 / ${totalMb} MB...` });
     try {
-      const refUrl = await saveVideoBlobToIdb(file);
+      const refUrl = await saveVideoBlobToIdb(file, (pct, loaded) => {
+        const loadedMb = (loaded / (1024 * 1024)).toFixed(1);
+        setTutUploadProgress({
+          percent: pct,
+          text:
+            pct >= 95 && pct < 100
+              ? `Finalizing on server (${totalMb} MB)...`
+              : `Uploading ${loadedMb} / ${totalMb} MB (${pct}%)`,
+        });
+      });
       setVideoUrl(refUrl);
-      showToast(`Video (${(file.size / (1024 * 1024)).toFixed(1)} MB) ready! Click Save Tutorial to publish.`);
+      showToast(`Video (${totalMb} MB) uploaded! Click Save Tutorial to publish.`);
     } finally {
       setIsUploadingVideo(false);
+      setTutUploadProgress(null);
     }
   };
 
@@ -5243,11 +5269,12 @@ function TutorialEditModal({
                   onClick={() => videoFileRef.current?.click()}
                   disabled={isUploadingVideo}
                 >
-                  <Upload size={14} /> {isUploadingVideo ? 'Saving video...' : 'Upload video file from device (max 200MB)'}
+                  <Upload size={14} /> {isUploadingVideo ? (tutUploadProgress?.text || 'Uploading video...') : 'Upload video file from device (max 200MB)'}
                 </button>
                 {(videoUrl.startsWith('data:video/') ||
                   videoUrl.startsWith('idb://') ||
-                  videoUrl.startsWith('blob:')) && (
+                  videoUrl.startsWith('blob:') ||
+                  videoUrl.startsWith('/api/media/')) && (
                   <button
                     type="button"
                     className="picker-quick-btn"
@@ -5259,11 +5286,19 @@ function TutorialEditModal({
                 <input
                   ref={videoFileRef}
                   type="file"
-                  accept="video/mp4,video/webm,video/quicktime"
+                  accept="video/*,.mp4,.mov,.webm,.m4v,.mkv,.3gp"
                   onChange={handleVideoFileUpload}
                   style={{ display: 'none' }}
                 />
               </div>
+              {tutUploadProgress && (
+                <div className="media-upload-progress">
+                  <div className="media-upload-progress-track">
+                    <div className="media-upload-progress-fill" style={{ width: `${tutUploadProgress.percent}%` }} />
+                  </div>
+                  <span>{tutUploadProgress.text}</span>
+                </div>
+              )}
             </div>
 
             <div className="field">
@@ -5665,6 +5700,7 @@ function ProductEditForm({
 
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [isProcessingImage, setIsProcessingImage] = useState(false);
+  const [mediaUploadProgress, setMediaUploadProgress] = useState<{ percent: number; text: string } | null>(null);
   const [urlInput, setUrlInput] = useState('');
   const [formError, setFormError] = useState('');
   const [slugEdited, setSlugEdited] = useState(isEditing);
@@ -5755,12 +5791,13 @@ function ProductEditForm({
           showToast(`${newlyAdded.length} media item(s) uploaded successfully!`);
         }
         setIsProcessingImage(false);
+        setMediaUploadProgress(null);
       }
     };
 
     filesToProcess.forEach((file) => {
-      const isImg = file.type.startsWith('image/');
-      const isVid = file.type.startsWith('video/');
+      const isImg = isImageFile(file);
+      const isVid = isVideoFile(file);
       if (!isImg && !isVid) {
         showToast('Please select valid image or video files.');
         finishOne();
@@ -5778,7 +5815,18 @@ function ProductEditForm({
       }
 
       if (isVid) {
-        void saveVideoBlobToIdb(file)
+        const totalMb = (file.size / (1024 * 1024)).toFixed(1);
+        setMediaUploadProgress({ percent: 2, text: `Uploading video 0.0 / ${totalMb} MB...` });
+        void saveVideoBlobToIdb(file, (pct, loaded) => {
+          const loadedMb = (loaded / (1024 * 1024)).toFixed(1);
+          setMediaUploadProgress({
+            percent: pct,
+            text:
+              pct >= 95 && pct < 100
+                ? `Saving video on server (${totalMb} MB)...`
+                : `Uploading video ${loadedMb} / ${totalMb} MB (${pct}%)`,
+          });
+        })
           .then((refUrl) => {
             if (refUrl) newlyAdded.push(refUrl);
           })
@@ -6440,17 +6488,17 @@ function ProductEditForm({
                 <Upload size={16} />
                 <span>
                   {isProcessingImage
-                    ? 'Uploading...'
+                    ? (mediaUploadProgress?.text || 'Uploading...')
                     : form.images.length >= MAX_PRODUCT_MEDIA
                       ? `Max ${MAX_PRODUCT_MEDIA} media added`
-                      : 'Upload photos or videos'}
+                      : 'Upload photos or videos (up to 200MB)'}
                 </span>
               </button>
               <input
                 ref={fileInputRef}
                 type="file"
                 multiple
-                accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
+                accept="image/*,video/*,.mp4,.mov,.webm,.m4v,.mkv,.3gp"
                 onChange={handleFileUpload}
                 style={{ display: 'none' }}
               />
@@ -6480,6 +6528,15 @@ function ProductEditForm({
                 </button>
               </div>
             </div>
+
+            {mediaUploadProgress && (
+              <div className="media-upload-progress">
+                <div className="media-upload-progress-track">
+                  <div className="media-upload-progress-fill" style={{ width: `${mediaUploadProgress.percent}%` }} />
+                </div>
+                <span>{mediaUploadProgress.text}</span>
+              </div>
+            )}
 
             {form.images.length > 0 && (
               <div className="multi-image-preview-grid">

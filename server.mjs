@@ -32,6 +32,7 @@ const PORT = Number(process.env.PORT || 3000);
 const DIST_DIR = path.join(__dirname, 'dist');
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const MEDIA_DIR = path.join(DATA_DIR, 'media');
+const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 const STORE_FILE = path.join(DATA_DIR, 'store.json');
 const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
 const MONGODB_URI = (process.env.MONGODB_URI || '').trim();
@@ -44,6 +45,7 @@ const MAX_MEDIA_BYTES = 205 * 1024 * 1024; // 205MB ceiling for 200MB uploads
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
+fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 let mongoClient = null;
 let mongoDb = null;
@@ -66,7 +68,10 @@ async function getMongo() {
         await db.command({ ping: 1 });
         mongoClient = client;
         mongoDb = db;
-        mongoBucket = new GridFSBucket(db, { bucketName: 'media' });
+        mongoBucket = new GridFSBucket(db, {
+          bucketName: 'media',
+          chunkSizeBytes: 1024 * 1024, // 1MB chunks for faster large video throughput
+        });
         console.log(`Connected to MongoDB database: ${MONGODB_DB}`);
         return { db: mongoDb, bucket: mongoBucket };
       } catch (err) {
@@ -338,6 +343,148 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (pathname === '/api/media/init' && req.method === 'POST') {
+    const store = await getStore();
+    if (!isAuthorizedOwner(req, store)) {
+      return sendJson(res, 401, { error: 'Unauthorized' });
+    }
+    try {
+      const raw = await readBodyText(req, 32 * 1024);
+      const { totalSize } = JSON.parse(raw || '{}');
+      if (Number(totalSize) > MAX_MEDIA_BYTES) {
+        return sendJson(res, 413, { error: 'File exceeds 200MB limit' });
+      }
+      const uploadId = `up_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      fs.mkdirSync(path.join(UPLOADS_DIR, uploadId), { recursive: true });
+      return sendJson(res, 200, { uploadId });
+    } catch {
+      return sendJson(res, 400, { error: 'Invalid upload init payload' });
+    }
+  }
+
+  if (pathname === '/api/media/chunk' && req.method === 'POST') {
+    const store = await getStore();
+    if (!isAuthorizedOwner(req, store)) {
+      return sendJson(res, 401, { error: 'Unauthorized' });
+    }
+    const uploadId = String(reqUrl.searchParams.get('uploadId') || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const chunkIdx = parseInt(String(reqUrl.searchParams.get('index') || '-1'), 10);
+    const uploadDir = path.join(UPLOADS_DIR, uploadId);
+    if (!uploadId || !Number.isFinite(chunkIdx) || chunkIdx < 0 || !fs.existsSync(uploadDir)) {
+      return sendJson(res, 400, { error: 'Invalid upload session or chunk index' });
+    }
+    const chunkPath = path.join(uploadDir, `part_${chunkIdx}`);
+    const ws = fs.createWriteStream(chunkPath);
+    let chunkBytes = 0;
+    let aborted = false;
+    req.on('data', (chunk) => {
+      chunkBytes += chunk.length;
+      if (chunkBytes > 16 * 1024 * 1024) {
+        aborted = true;
+        ws.destroy();
+        fs.rm(chunkPath, { force: true }, () => {});
+        sendJson(res, 413, { error: 'Chunk too large' });
+        req.destroy();
+      }
+    });
+    req.pipe(ws);
+    ws.on('finish', () => {
+      if (!aborted) sendJson(res, 200, { ok: true, index: chunkIdx });
+    });
+    ws.on('error', () => {
+      if (!aborted) sendJson(res, 500, { error: 'Failed to store chunk' });
+    });
+    req.on('error', () => {
+      aborted = true;
+      ws.destroy();
+    });
+    return;
+  }
+
+  if (pathname === '/api/media/complete' && req.method === 'POST') {
+    const store = await getStore();
+    if (!isAuthorizedOwner(req, store)) {
+      return sendJson(res, 401, { error: 'Unauthorized' });
+    }
+    let uploadDirToClean = '';
+    try {
+      const raw = await readBodyText(req, 32 * 1024);
+      const { uploadId, totalChunks, ext, contentType } = JSON.parse(raw || '{}');
+      const safeId = String(uploadId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+      const uploadDir = path.join(UPLOADS_DIR, safeId);
+      uploadDirToClean = uploadDir;
+      const nChunks = parseInt(String(totalChunks || '0'), 10);
+      if (!safeId || nChunks <= 0 || !fs.existsSync(uploadDir)) {
+        return sendJson(res, 400, { error: 'Invalid upload completion parameters' });
+      }
+      for (let i = 0; i < nChunks; i++) {
+        if (!fs.existsSync(path.join(uploadDir, `part_${i}`))) {
+          return sendJson(res, 400, { error: `Missing chunk ${i}` });
+        }
+      }
+
+      const rawExt = String(ext || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const safeExt = ['mp4', 'webm', 'mov', 'm4v', '3gp', 'avi', 'mkv', 'jpg', 'jpeg', 'png', 'webp', 'gif'].includes(rawExt)
+        ? rawExt
+        : 'mp4';
+      const fileName = `media_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
+      const mimeType = String(contentType || MIME_MAP[`.${safeExt}`] || 'video/mp4');
+
+      const mongo = await getMongo();
+      if (mongo) {
+        const uploadStream = mongo.bucket.openUploadStream(fileName, {
+          chunkSizeBytes: 1024 * 1024,
+          metadata: { contentType: mimeType },
+        });
+        await new Promise((resolve, reject) => {
+          uploadStream.on('finish', resolve);
+          uploadStream.on('error', reject);
+          (async () => {
+            for (let i = 0; i < nChunks; i++) {
+              const partPath = path.join(uploadDir, `part_${i}`);
+              await new Promise((resPart, rejPart) => {
+                const rs = fs.createReadStream(partPath, { highWaterMark: 512 * 1024 });
+                rs.on('data', (chunk) => {
+                  if (!uploadStream.write(chunk)) {
+                    rs.pause();
+                    uploadStream.once('drain', () => rs.resume());
+                  }
+                });
+                rs.on('end', resPart);
+                rs.on('error', rejPart);
+              });
+            }
+            uploadStream.end();
+          })().catch(reject);
+        });
+        return sendJson(res, 200, { url: `/api/media/${fileName}` });
+      }
+
+      const destPath = path.join(MEDIA_DIR, fileName);
+      const ws = fs.createWriteStream(destPath);
+      await new Promise((resolve, reject) => {
+        ws.on('finish', resolve);
+        ws.on('error', reject);
+        (async () => {
+          for (let i = 0; i < nChunks; i++) {
+            const buf = fs.readFileSync(path.join(uploadDir, `part_${i}`));
+            if (!ws.write(buf)) {
+              await new Promise((r) => ws.once('drain', r));
+            }
+          }
+          ws.end();
+        })().catch(reject);
+      });
+      return sendJson(res, 200, { url: `/api/media/${fileName}` });
+    } catch (err) {
+      return sendJson(res, 500, { error: err?.message || 'Failed to finalize uploaded media' });
+    } finally {
+      if (uploadDirToClean) {
+        fs.rm(uploadDirToClean, { recursive: true, force: true }, () => {});
+      }
+    }
+  }
+
   if (pathname === '/api/media' && req.method === 'POST') {
     const store = await getStore();
     if (!isAuthorizedOwner(req, store)) {
@@ -346,7 +493,7 @@ const server = http.createServer(async (req, res) => {
     const rawExt = String(reqUrl.searchParams.get('ext') || 'mp4')
       .toLowerCase()
       .replace(/[^a-z0-9]/g, '');
-    const safeExt = ['mp4', 'webm', 'mov', 'm4v', 'jpg', 'jpeg', 'png', 'webp', 'gif'].includes(rawExt)
+    const safeExt = ['mp4', 'webm', 'mov', 'm4v', '3gp', 'avi', 'mkv', 'jpg', 'jpeg', 'png', 'webp', 'gif'].includes(rawExt)
       ? rawExt
       : 'bin';
     const fileName = `media_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
