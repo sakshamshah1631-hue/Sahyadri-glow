@@ -1095,21 +1095,26 @@ input, textarea, select {
 
 .story-art {
   position: relative;
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  aspect-ratio: 4/5;
-  background: var(--ivory);
+  border-radius: 0;
+  overflow: visible;
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: var(--shadow-lg);
+  box-shadow: none;
 }
 
 .story-art img {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  transform: scale(1.18);
+  transform: none;
+  display: block;
+  filter: drop-shadow(0 20px 44px rgba(43, 37, 32, 0.14));
 }
 
 .story-card {
@@ -1169,11 +1174,22 @@ input, textarea, select {
   border-bottom: 1px solid var(--line);
 }
 
+.story-founder-avatar {
+  width: 68px;
+  height: 68px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .story-founder-avatar img {
-  width: 76px;
-  height: 76px;
-  border-radius: 16px;
-  object-fit: cover;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 4px 10px rgba(43, 37, 32, 0.12));
 }
 
 .story-founder-name {
@@ -1300,13 +1316,12 @@ input, textarea, select {
 }
 
 .footer-brand img {
-  height: 112px;
-  width: 112px;
-  object-fit: cover;
-  border-radius: 22px;
+  height: 96px;
+  width: 96px;
+  object-fit: contain;
+  border-radius: 0;
   margin-bottom: 16px;
-  transform: scale(1.14);
-  transform-origin: center;
+  transform: none;
 }
 
 .footer-brand p {
@@ -2156,12 +2171,14 @@ input, textarea, select {
 }
 
 .admin-login-logo img {
-  height: 92px;
-  width: 92px;
-  object-fit: cover;
-  border-radius: 20px;
+  height: 96px;
+  width: 96px;
+  object-fit: contain;
+  border-radius: 0;
   margin: 0 auto;
-  border: 1px solid var(--line);
+  border: none;
+  display: block;
+  filter: drop-shadow(0 8px 18px rgba(43, 37, 32, 0.14));
 }
 
 .admin-login-box h2 {
@@ -2285,11 +2302,14 @@ input, textarea, select {
 }
 
 .admin-header-logo {
-  height: 64px;
-  width: 64px;
-  object-fit: cover;
-  border-radius: 14px;
-  border: 1px solid rgba(255,255,255,0.15);
+  height: 60px;
+  width: 60px;
+  object-fit: contain;
+  border-radius: 0;
+  border: none;
+  background: transparent;
+  flex-shrink: 0;
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.28));
 }
 
 .admin-header h1 {
@@ -5664,7 +5684,9 @@ input, textarea, select {
 
   /* ── 6. Story & Values Section ── */
   .story-art {
-    margin-bottom: 24px !important;
+    width: 100% !important;
+    max-width: 360px !important;
+    margin: 0 auto 24px !important;
   }
 
   .story-card {
@@ -6849,10 +6871,11 @@ body,
     justify-content: center !important;
   }
 
-  /* Story emblem sized cleanly */
+  /* Story emblem fills its container cleanly on mobile too */
   .story-art img {
-    width: 160px !important;
-    height: 160px !important;
+    width: 100% !important;
+    height: 100% !important;
+    transform: none !important;
   }
 
   /* Contact & Newsletter comfortable fit */
@@ -7058,8 +7081,10 @@ body,
   }
 
   .admin-header-logo {
-    width: 44px !important;
-    height: 44px !important;
+    width: 48px !important;
+    height: 48px !important;
+    border-radius: 0 !important;
+    border: none !important;
   }
 
   .admin-header-left h1 {

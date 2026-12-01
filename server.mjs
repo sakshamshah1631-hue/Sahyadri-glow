@@ -648,7 +648,11 @@ const server = http.createServer(async (req, res) => {
   setSecurityHeaders(res);
   res.writeHead(200, {
     'Content-Type': mime,
-    'Cache-Control': ext === '.html' ? 'no-store' : 'public, max-age=31536000',
+    'Cache-Control': ext === '.html'
+      ? 'no-store'
+      : pathname.startsWith('/images/')
+        ? 'public, max-age=3600, must-revalidate'
+        : 'public, max-age=31536000',
   });
   fs.createReadStream(targetPath).pipe(res);
   } catch (err) {

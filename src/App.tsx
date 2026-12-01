@@ -722,12 +722,12 @@ function getProductImages(product: Product): string[] {
     }
     return [product.image_url];
   }
-  return ['/images/logo_b.png'];
+  return ['/images/logo_b.png?v=2'];
 }
 
 function getProductPrimaryPhoto(product: Product): string {
   const media = getProductImages(product);
-  return media.find((src) => !isVideoMedia(src)) || '/images/logo_b.png';
+  return media.find((src) => !isVideoMedia(src)) || '/images/logo_b.png?v=2';
 }
 
 function getProductPricing(product: Product): { realPrice: number; salePrice: number; hasDiscount: boolean } {
@@ -746,8 +746,8 @@ function getProductPricing(product: Product): { realPrice: number; salePrice: nu
 
 const formatPrice = (price: number | null) => price === null ? 'Price to be set' : `₹${price.toLocaleString('en-IN')}`;
 
-const LOGO = '/images/logo_b.png';
-const STORY_LOGO = '/images/logo_b.png';
+const LOGO = '/images/logo_b.png?v=2';
+const STORY_LOGO = '/images/logo_b.png?v=2';
 
 function App() {
   const [products, setProducts] = useState<Product[]>([]);
@@ -1820,7 +1820,7 @@ function App() {
         </section>
 
         <section id="story" className="story-section section-padding">
-          <div className="story-art"><img src={STORY_LOGO} alt="Sahyadri Glow Handcrafted Candle Emblem" width="300" height="300" loading="lazy" decoding="async" /></div>
+          <div className="story-art"><img src={STORY_LOGO} alt="Sahyadri Glow Handcrafted Candle Emblem" width="900" height="900" loading="lazy" decoding="async" /></div>
           <div className="story-card">
             <div className="section-kicker">{siteContent.storyKicker}</div>
             <h2>{siteContent.storyTitle}</h2>
@@ -1831,7 +1831,7 @@ function App() {
               <div className="story-value"><span className="story-value-num">03</span><h4>{siteContent.storyVal3Title}</h4><p>{siteContent.storyVal3Text}</p></div>
             </div>
             <div className="story-founder">
-              <div className="story-founder-avatar"><img src={STORY_LOGO} alt="Harshali V. Mehta - Founder &amp; Candle Maker" width="60" height="60" loading="lazy" decoding="async" /></div>
+              <div className="story-founder-avatar"><img src={STORY_LOGO} alt="Harshali V. Mehta - Founder &amp; Candle Maker" width="72" height="72" loading="lazy" decoding="async" /></div>
               <div><p className="story-founder-name">{siteContent.storyFounderName}</p><p className="story-founder-role">{siteContent.storyFounderRole}</p></div>
             </div>
             <button className="button button-outline" onClick={() => navigate('contact')}>Get in touch <ArrowRight size={16} /></button>
