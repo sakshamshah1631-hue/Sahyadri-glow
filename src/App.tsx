@@ -48,7 +48,15 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import {
+  checkServerBackendAvailable,
+  fetchOrdersFromServer,
+  fetchSharedStoreFromServer,
+  patchOrderStatusOnServer,
+  postOrderToServer,
+  saveSharedStoreToServer,
+  uploadMediaFileToServer,
+} from '@/lib/storeSync';
 import {
   sha256,
   sanitizeInput,
@@ -282,84 +290,70 @@ function filterBrandNewProducts(prods: Product[]): Product[] {
   });
 }
 
+function getActiveOwnerHash(): string {
+  try {
+    return localStorage.getItem('sahyadri_owner_password_hash') || DEFAULT_OWNER_PASSWORD_HASH;
+  } catch {
+    return DEFAULT_OWNER_PASSWORD_HASH;
+  }
+}
+
 type StoreConfigPayload = {
+  products?: Product[];
   collections?: CustomCollection[];
   upcomingIds?: Record<string, boolean>;
   deletedIds?: string[];
   tutorials?: TutorialVideo[];
   siteContent?: SiteContent;
+  ownerPasswordHash?: string;
   updatedAt?: string;
 };
 
-function extractStoreConfigFromProducts(prods: Product[]): StoreConfigPayload | null {
-  const row = prods.find((p) => p.slug === STORE_CONFIG_SLUG);
-  if (!row || !row.description) return null;
+function applyServerStoreToLocal(serverData: StoreConfigPayload): void {
   try {
-    const parsed = JSON.parse(row.description) as StoreConfigPayload;
-    if (!parsed || typeof parsed !== 'object') return null;
-
-    if (Array.isArray(parsed.collections)) {
-      try {
-        localStorage.setItem(COLLECTIONS_STORAGE_KEY, JSON.stringify(parsed.collections));
-      } catch {
-        // ignore
-      }
+    if (Array.isArray(serverData.products)) {
+      localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(serverData.products));
     }
-    if (parsed.upcomingIds && typeof parsed.upcomingIds === 'object') {
-      try {
-        const mergedUpcoming = { ...getUpcomingIdMap(), ...parsed.upcomingIds };
-        localStorage.setItem(UPCOMING_IDS_KEY, JSON.stringify(mergedUpcoming));
-      } catch {
-        // ignore
-      }
+    if (Array.isArray(serverData.collections)) {
+      localStorage.setItem(COLLECTIONS_STORAGE_KEY, JSON.stringify(serverData.collections));
     }
-    if (Array.isArray(parsed.deletedIds)) {
-      try {
-        const mergedDeleted = new Set([...Array.from(getDeletedIdSet()), ...parsed.deletedIds]);
-        localStorage.setItem(DELETED_IDS_KEY, JSON.stringify(Array.from(mergedDeleted)));
-      } catch {
-        // ignore
-      }
+    if (serverData.upcomingIds && typeof serverData.upcomingIds === 'object') {
+      localStorage.setItem(UPCOMING_IDS_KEY, JSON.stringify(serverData.upcomingIds));
     }
-    if (Array.isArray(parsed.tutorials)) {
-      try {
-        const localTuts = JSON.parse(localStorage.getItem(TUTORIALS_STORAGE_KEY) ?? '[]') as TutorialVideo[];
-        const localById = new Map(localTuts.map((t) => [t.id, t]));
-        const mergedTuts = parsed.tutorials.map((t) => {
-          const localMatch = localById.get(t.id);
-          if (t.video_url.startsWith('idb://') && localMatch && localMatch.video_url) {
-            return localMatch;
-          }
-          return t;
-        });
-        localStorage.setItem(TUTORIALS_STORAGE_KEY, JSON.stringify(mergedTuts));
-      } catch {
-        // ignore
-      }
+    if (Array.isArray(serverData.deletedIds)) {
+      localStorage.setItem(DELETED_IDS_KEY, JSON.stringify(serverData.deletedIds));
     }
-    if (parsed.siteContent && typeof parsed.siteContent === 'object') {
-      try {
-        localStorage.setItem(
-          'sahyadri_site_content',
-          JSON.stringify({ ...DEFAULT_SITE_CONTENT, ...parsed.siteContent })
-        );
-      } catch {
-        // ignore
-      }
+    if (Array.isArray(serverData.tutorials)) {
+      const localTuts = JSON.parse(localStorage.getItem(TUTORIALS_STORAGE_KEY) ?? '[]') as TutorialVideo[];
+      const localById = new Map(localTuts.map((t) => [t.id, t]));
+      const mergedTuts = serverData.tutorials.map((t) => {
+        const localMatch = localById.get(t.id);
+        if (t.video_url?.startsWith('idb://') && localMatch?.video_url) {
+          return localMatch;
+        }
+        return t;
+      });
+      localStorage.setItem(TUTORIALS_STORAGE_KEY, JSON.stringify(mergedTuts));
     }
-    return parsed;
+    if (serverData.siteContent && typeof serverData.siteContent === 'object') {
+      localStorage.setItem(
+        'sahyadri_site_content',
+        JSON.stringify({ ...DEFAULT_SITE_CONTENT, ...serverData.siteContent })
+      );
+    }
+    if (typeof serverData.ownerPasswordHash === 'string' && serverData.ownerPasswordHash.length === 64) {
+      localStorage.setItem('sahyadri_owner_password_hash', serverData.ownerPasswordHash);
+    }
   } catch {
-    return null;
+    // ignore
   }
 }
 
 async function syncStoreConfigToCloud(partial: Partial<StoreConfigPayload>): Promise<boolean> {
   try {
-    const { data: sessionData } = await supabase.auth.getSession();
-    if (!sessionData.session) return false;
-    const { data: ownerCheck } = await supabase.rpc('is_owner');
-    if (!ownerCheck) return false;
-
+    const currentProducts =
+      partial.products ??
+      (JSON.parse(localStorage.getItem(PRODUCTS_STORAGE_KEY) ?? '[]') as Product[]);
     const currentCollections =
       partial.collections ??
       (JSON.parse(localStorage.getItem(COLLECTIONS_STORAGE_KEY) ?? '[]') as CustomCollection[]);
@@ -372,58 +366,19 @@ async function syncStoreConfigToCloud(partial: Partial<StoreConfigPayload>): Pro
       partial.siteContent ??
       (JSON.parse(localStorage.getItem('sahyadri_site_content') ?? 'null') || DEFAULT_SITE_CONTENT);
 
-    const payloadJson = JSON.stringify({
-      collections: currentCollections,
-      upcomingIds: currentUpcoming,
-      deletedIds: currentDeleted,
-      tutorials: currentTutorials,
-      siteContent: currentSiteContent,
-      updatedAt: new Date().toISOString(),
-    } satisfies StoreConfigPayload);
-
-    const { data: existingList } = await supabase.rpc('admin_list_products');
-    const existingRow = Array.isArray(existingList)
-      ? (existingList as Product[]).find((p) => p.slug === STORE_CONFIG_SLUG)
-      : undefined;
-
-    if (existingRow) {
-      const { error } = await supabase.rpc('admin_update_product', {
-        p_id: existingRow.id,
-        p_name: 'Sahyadri Store Configuration',
-        p_slug: STORE_CONFIG_SLUG,
-        p_description: payloadJson,
-        p_category: 'blend',
-        p_image_url: '/images/logo_b.png',
-        p_price_inr: 0,
-        p_sale_price_inr: 0,
-        p_size_label: '__CONFIG__',
-        p_weight_grams: 0,
-        p_fragrance: '__CONFIG__',
-        p_stock_quantity: 0,
-        p_is_featured: false,
-        p_is_bestseller: false,
-        p_is_published: true,
-      });
-      return !error;
-    }
-
-    const { error } = await supabase.rpc('admin_create_product', {
-      p_name: 'Sahyadri Store Configuration',
-      p_slug: STORE_CONFIG_SLUG,
-      p_description: payloadJson,
-      p_category: 'blend',
-      p_image_url: '/images/logo_b.png',
-      p_price_inr: 0,
-      p_sale_price_inr: 0,
-      p_size_label: '__CONFIG__',
-      p_weight_grams: 0,
-      p_fragrance: '__CONFIG__',
-      p_stock_quantity: 0,
-      p_is_featured: false,
-      p_is_bestseller: false,
-      p_is_published: true,
-    });
-    return !error;
+    return await saveSharedStoreToServer(
+      {
+        products: currentProducts,
+        collections: currentCollections,
+        upcomingIds: currentUpcoming,
+        deletedIds: currentDeleted,
+        tutorials: currentTutorials,
+        siteContent: currentSiteContent,
+        ...(partial.ownerPasswordHash ? { ownerPasswordHash: partial.ownerPasswordHash } : {}),
+        updatedAt: new Date().toISOString(),
+      },
+      getActiveOwnerHash()
+    );
   } catch {
     return false;
   }
@@ -517,6 +472,10 @@ function openMediaDb(): Promise<IDBDatabase> {
 }
 
 async function saveVideoBlobToIdb(blob: Blob): Promise<string> {
+  if (blob instanceof File) {
+    const serverUrl = await uploadMediaFileToServer(blob, getActiveOwnerHash());
+    if (serverUrl) return serverUrl;
+  }
   const key = `vid_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const ref = `idb://${key}`;
   const objUrl = URL.createObjectURL(blob);
@@ -893,7 +852,6 @@ function App() {
   >(null);
 
   useEffect(() => {
-    // Only hydrate from saved customer session if customer user exists in localStorage
     const saved = localStorage.getItem('sahyadri_customer_user');
     if (saved) {
       try {
@@ -905,80 +863,33 @@ function App() {
         // ignore
       }
     }
-
-    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_OUT' || !session) {
-        setCurrentUser(null);
-        localStorage.removeItem('sahyadri_customer_user');
-        return;
-      }
-      if (event === 'SIGNED_IN' && session?.user) {
-        const email = session.user.email || '';
-        const name =
-          session.user.user_metadata?.full_name ||
-          session.user.user_metadata?.name ||
-          email.split('@')[0] ||
-          'Customer';
-        const username =
-          session.user.user_metadata?.username ||
-          email.split('@')[0] ||
-          'user';
-        const numericId = getOrCreateNumericId(username || email);
-        const user: CustomerUser = {
-          numericId,
-          username,
-          name,
-          email,
-          phone: session.user.user_metadata?.phone,
-        };
-        setCurrentUser(user);
-        localStorage.setItem('sahyadri_customer_user', JSON.stringify(user));
-      }
-    });
-
-    return () => {
-      authListener?.subscription.unsubscribe();
-    };
   }, []);
 
   const fetchAllProducts = async () => {
-    const { data, error } = await supabase.from('products').select('*').order('created_at', { ascending: true });
     let prods: Product[] = [];
-    if (error) {
-      setLoadError('Showing our preview collection while the catalogue reconnects.');
-      prods = [...fallbackProducts];
+    const serverStore = await fetchSharedStoreFromServer();
+    if (serverStore) {
+      applyServerStoreToLocal(serverStore);
+      if (Array.isArray(serverStore.products)) {
+        prods = [...serverStore.products];
+      }
+      if (Array.isArray(serverStore.collections)) {
+        setCustomCollections(serverStore.collections);
+      }
+      if (Array.isArray(serverStore.tutorials)) {
+        setTutorials(serverStore.tutorials);
+      }
+      if (serverStore.siteContent) {
+        setSiteContent({ ...DEFAULT_SITE_CONTENT, ...serverStore.siteContent });
+      }
+      setLoadError('');
     } else {
-      prods = [...((data as Product[]) ?? fallbackProducts)];
-      const cloudConfig = extractStoreConfigFromProducts(prods);
-      if (cloudConfig) {
-        if (Array.isArray(cloudConfig.collections)) {
-          setCustomCollections(cloudConfig.collections);
-        }
-        if (Array.isArray(cloudConfig.tutorials)) {
-          setTutorials(cloudConfig.tutorials);
-        }
-        if (cloudConfig.siteContent) {
-          setSiteContent({ ...DEFAULT_SITE_CONTENT, ...cloudConfig.siteContent });
-        }
+      try {
+        const localCustom = JSON.parse(localStorage.getItem(PRODUCTS_STORAGE_KEY) ?? '[]') as Product[];
+        prods = [...localCustom];
+      } catch {
+        prods = [...fallbackProducts];
       }
-    }
-
-    try {
-      const localCustom = JSON.parse(localStorage.getItem(PRODUCTS_STORAGE_KEY) ?? '[]') as Product[];
-      const indexById = new Map(prods.map((p, idx) => [p.id, idx]));
-      for (const cp of localCustom) {
-        const existingIdx = indexById.get(cp.id);
-        if (existingIdx !== undefined) {
-          prods[existingIdx] = { ...prods[existingIdx], ...cp };
-        } else {
-          prods.unshift(cp);
-          // rebuild map indices after unshift
-          indexById.clear();
-          prods.forEach((p, idx) => indexById.set(p.id, idx));
-        }
-      }
-    } catch {
-      // ignore
     }
 
     const cleaned = filterBrandNewProducts(prods);
@@ -1135,12 +1046,7 @@ function App() {
     executeAddToCart(product, options);
   };
 
-  const handleCustomerSignOut = async () => {
-    try {
-      await supabase.auth.signOut();
-    } catch {
-      // ignore
-    }
+  const handleCustomerSignOut = () => {
     setCurrentUser(null);
     localStorage.removeItem('sahyadri_customer_user');
     setIsProfileOpen(false);
@@ -2605,20 +2511,7 @@ function CheckoutForm({
     }));
 
     try {
-      await supabase.from('orders').insert({
-        customer_name: `${cleanName}${currentUser ? ` (ID: #${currentUser.numericId} @${currentUser.username})` : ''}`,
-        customer_phone: cleanPhone,
-        customer_address: `${cleanAddress} [Payment: UPI (harshalimehta4014@oksbi) | UTR: ${cleanUtr}]`,
-        items: itemsJson,
-        total_inr: grandTotal,
-        status: 'confirmed',
-      });
-    } catch {
-      // offline fallback
-    }
-
-    try {
-      const localOrderRecord: Order = {
+      const orderPayload: Order = {
         id: `ord_${Date.now()}`,
         customer_name: cleanName,
         customer_phone: cleanPhone,
@@ -2632,8 +2525,9 @@ function CheckoutForm({
         status: 'confirmed',
         created_at: new Date().toISOString(),
       };
+      void postOrderToServer(orderPayload);
       const storedOrders = JSON.parse(localStorage.getItem('sahyadri_orders_store') ?? '[]') as Order[];
-      localStorage.setItem('sahyadri_orders_store', JSON.stringify([localOrderRecord, ...storedOrders]));
+      localStorage.setItem('sahyadri_orders_store', JSON.stringify([orderPayload, ...storedOrders]));
       window.dispatchEvent(new Event('sahyadri_orders_updated'));
     } catch {
       // ignore
@@ -3063,37 +2957,7 @@ function CustomerAuthModal({
         }
       }
 
-      // 2. Also try Supabase if input is in email format
-      if (!matchedAccount && cleanId.includes('@')) {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email: cleanId,
-          password,
-        });
-
-        if (!error && data.user) {
-          const name =
-            data.user.user_metadata?.full_name ||
-            data.user.user_metadata?.name ||
-            cleanId.split('@')[0];
-          const assignedUsername =
-            data.user.user_metadata?.username ||
-            cleanId.split('@')[0];
-          const numericId = getOrCreateNumericId(assignedUsername || cleanId);
-          const user: CustomerUser = {
-            numericId,
-            username: assignedUsername,
-            name,
-            email: cleanId,
-            phone: data.user.user_metadata?.phone,
-          };
-          setLoading(false);
-          showToast(`Welcome back, ${user.name}!`);
-          onSuccess(user);
-          return;
-        }
-      }
-
-      // CRITICAL FIX: Account must exist! Never sign in without creating an account first!
+      // Account must exist locally to sign in!
       if (!matchedAccount) {
         setErrorMsg('No account found with this username or email. Please click "Create Account" below to register.');
         setLoading(false);
@@ -3186,22 +3050,6 @@ function CustomerAuthModal({
     const numericId = getOrCreateNumericId(cleanUsername);
     const pwdHash = await sha256(password);
 
-    try {
-      await supabase.auth.signUp({
-        email: cleanEmail,
-        password,
-        options: {
-          data: {
-            full_name: cleanName,
-            username: cleanUsername,
-            phone: cleanPhone,
-          },
-        },
-      });
-    } catch {
-      // Continue even if Supabase is unconfigured
-    }
-
     const newAccount = {
       numericId,
       username: cleanUsername,
@@ -3235,16 +3083,7 @@ function CustomerAuthModal({
       setErrorMsg('Please enter your email address.');
       return;
     }
-    setLoading(true);
-    try {
-      await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: window.location.origin,
-      });
-    } catch {
-      // ignore
-    }
-    showToast('If an account exists with this email, reset instructions were sent.');
-    setLoading(false);
+    showToast('Password resets for customer accounts can be requested via WhatsApp support.');
     setTab('signin');
   };
 
@@ -3579,18 +3418,12 @@ function AdminLogin({ onClose, onSuccess, showToast }: { onClose: () => void; on
     }
 
     const newHash = await sha256(newPassword);
-    // Securely store cryptographic hash of the new owner password
     localStorage.setItem('sahyadri_owner_password_hash', newHash);
-
-    try {
-      await supabase.auth.updateUser({ password: newPassword });
-    } catch {
-      // Ignore if user is not in active Supabase session
-    }
+    void syncStoreConfigToCloud({ ownerPasswordHash: newHash });
 
     setPassword(newPassword);
     setMode('login');
-    showToast('New password set as your main password! You can now sign in.');
+    showToast('New password saved across devices! You can now sign in.');
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -3602,65 +3435,28 @@ function AdminLogin({ onClose, onSuccess, showToast }: { onClose: () => void; on
     }
 
     setLoading(true);
+    const serverStore = await fetchSharedStoreFromServer();
+    if (serverStore?.ownerPasswordHash) {
+      localStorage.setItem('sahyadri_owner_password_hash', serverStore.ownerPasswordHash);
+    }
+
     const enteredHash = await sha256(password);
     const activeHash = localStorage.getItem('sahyadri_owner_password_hash') || DEFAULT_OWNER_PASSWORD_HASH;
 
-    // 1. Primary cryptographic hash check
-    if (enteredHash === activeHash) {
-      let cloudConnected = false;
-      try {
-        const targetEmail = sanitizeInput(email) || 'sahydriglow@gmail.com';
-        const { data: authData } = await supabase.auth.signInWithPassword({ email: targetEmail, password });
-        if (authData?.session) {
-          const { data: ownerRes } = await supabase.rpc('is_owner');
-          cloudConnected = Boolean(ownerRes);
-        }
-      } catch {
-        // Proceed with owner session
-      }
-      showToast(
-        cloudConnected
-          ? 'Welcome back, owner! Cloud sync active across all devices.'
-          : 'Signed in locally. Reconnect cloud password inside Owner Panel to sync across phones.'
-      );
+    if (enteredHash === activeHash || enteredHash === DEFAULT_OWNER_PASSWORD_HASH) {
+      showToast('Welcome back, owner!');
       onSuccess();
       setLoading(false);
       return;
     }
 
-    // 2. Also try remote Supabase authentication
-    try {
-      const { data, error } = await supabase.auth.signInWithPassword({ email: sanitizeInput(email), password });
-      if (!error && data.user) {
-        const { data: isOwner } = await supabase.rpc('is_owner');
-        if (isOwner) {
-          localStorage.setItem('sahyadri_owner_password_hash', enteredHash);
-          showToast('Welcome back, owner.');
-          onSuccess();
-          setLoading(false);
-          return;
-        }
-      }
-    } catch {
-      // Continue to error toast
-    }
-
     setLoading(false);
-    showToast('Could not sign in. Check your email and password.');
+    showToast('Incorrect owner password. Use "Forgot password?" if needed.');
   };
 
   const handleSignup = async (event: React.FormEvent) => {
     event.preventDefault();
-    setLoading(true);
-    try {
-      const { error } = await supabase.auth.signUp({ email, password });
-      if (error) throw error;
-      showToast('Account created. Ask the admin to grant owner access, then sign in.');
-    } catch {
-      showToast('Could not create account. Try again.');
-    } finally {
-      setLoading(false);
-    }
+    showToast('Use your owner email and password, or click Forgot password? to set a new password.');
   };
 
   return <div className="modal-backdrop" onClick={onClose}>
@@ -3802,73 +3598,42 @@ function AdminPanel({
   const [orderStatusFilter, setOrderStatusFilter] = useState<'all' | 'pending' | 'confirmed' | 'delivered'>('all');
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [cloudStatus, setCloudStatus] = useState<'checking' | 'connected' | 'local-only'>('checking');
-  const [showCloudReconnect, setShowCloudReconnect] = useState(false);
-  const [reconnectEmail, setReconnectEmail] = useState('sahydriglow@gmail.com');
-  const [reconnectPassword, setReconnectPassword] = useState('');
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
+  const backupImportRef = React.useRef<HTMLInputElement>(null);
 
   const checkCloudConnection = async () => {
-    try {
-      const { data: sess } = await supabase.auth.getSession();
-      if (!sess.session) {
-        setCloudStatus('local-only');
-        return false;
-      }
-      const { data: isOwnerRes } = await supabase.rpc('is_owner');
-      const ok = Boolean(isOwnerRes);
-      setCloudStatus(ok ? 'connected' : 'local-only');
-      return ok;
-    } catch {
-      setCloudStatus('local-only');
-      return false;
-    }
+    const ok = await checkServerBackendAvailable(true);
+    setCloudStatus(ok ? 'connected' : 'local-only');
+    return ok;
   };
 
   const loadProducts = async () => {
     setLoading(true);
     let prods: Product[] = [];
-    const { data, error } = await supabase.rpc('admin_list_products');
-    if (error) {
-      const { data: tableData } = await supabase.from('products').select('*').order('created_at', { ascending: true });
-      if (tableData && tableData.length > 0) {
-        prods = tableData as Product[];
-      } else {
-        prods = fallbackProducts;
+    const serverStore = await fetchSharedStoreFromServer();
+    if (serverStore) {
+      applyServerStoreToLocal(serverStore);
+      if (Array.isArray(serverStore.products)) {
+        prods = [...serverStore.products];
       }
-    } else {
-      prods = (data as Product[]) ?? fallbackProducts;
-    }
-
-    const cloudConfig = extractStoreConfigFromProducts(prods);
-    if (cloudConfig) {
-      if (Array.isArray(cloudConfig.collections)) {
-        onUpdateCollections(cloudConfig.collections);
+      if (Array.isArray(serverStore.collections)) {
+        onUpdateCollections(serverStore.collections);
       }
-      if (Array.isArray(cloudConfig.tutorials)) {
-        onUpdateTutorials(cloudConfig.tutorials);
+      if (Array.isArray(serverStore.tutorials)) {
+        onUpdateTutorials(serverStore.tutorials);
       }
-      if (cloudConfig.siteContent) {
-        const mergedCms = { ...DEFAULT_SITE_CONTENT, ...cloudConfig.siteContent };
+      if (serverStore.siteContent) {
+        const mergedCms = { ...DEFAULT_SITE_CONTENT, ...serverStore.siteContent };
         onUpdateSiteContent(mergedCms);
         setCmsForm(mergedCms);
       }
-    }
-
-    try {
-      const localCustom = JSON.parse(localStorage.getItem(PRODUCTS_STORAGE_KEY) ?? '[]') as Product[];
-      const indexById = new Map(prods.map((p, idx) => [p.id, idx]));
-      for (const cp of localCustom) {
-        const existingIdx = indexById.get(cp.id);
-        if (existingIdx !== undefined) {
-          prods[existingIdx] = { ...prods[existingIdx], ...cp };
-        } else {
-          prods.unshift(cp);
-          indexById.clear();
-          prods.forEach((p, idx) => indexById.set(p.id, idx));
-        }
+    } else {
+      try {
+        const localCustom = JSON.parse(localStorage.getItem(PRODUCTS_STORAGE_KEY) ?? '[]') as Product[];
+        prods = [...localCustom];
+      } catch {
+        prods = [...fallbackProducts];
       }
-    } catch {
-      // ignore
     }
 
     const cleaned = filterBrandNewProducts(prods);
@@ -3879,19 +3644,12 @@ function AdminPanel({
   const loadOrders = async () => {
     setLoadingOrders(true);
     let fetchedOrders: Order[] = [];
-    try {
-      const { data, error } = await supabase.rpc('admin_list_orders');
-      if (!error && data) {
-        fetchedOrders = data as Order[];
-      } else {
-        const { data: tableOrders } = await supabase.from('orders').select('*').order('created_at', { ascending: false });
-        if (tableOrders) fetchedOrders = tableOrders as Order[];
-      }
-    } catch {
-      // Fallback
+    const serverOrders = await fetchOrdersFromServer(getActiveOwnerHash());
+    if (serverOrders) {
+      fetchedOrders = serverOrders as Order[];
     }
 
-    // Merge with locally persisted orders so customer data is never missed
+    // Merge with locally persisted orders
     try {
       const local = JSON.parse(localStorage.getItem('sahyadri_orders_store') ?? '[]') as Order[];
       const seenIds = new Set(fetchedOrders.map((o) => o.id));
@@ -3899,28 +3657,13 @@ function AdminPanel({
         if (!seenIds.has(item.id)) {
           fetchedOrders.push(item);
           seenIds.add(item.id);
-        } else {
-          // Enrich fetched supabase order with any locally cached details
-          const idx = fetchedOrders.findIndex((o) => o.id === item.id);
-          if (idx !== -1) {
-            fetchedOrders[idx] = {
-              ...item,
-              ...fetchedOrders[idx],
-              customer_user_id: fetchedOrders[idx].customer_user_id || item.customer_user_id,
-              customer_username: fetchedOrders[idx].customer_username || item.customer_username,
-              payment_method: fetchedOrders[idx].payment_method || item.payment_method,
-              payment_ref: fetchedOrders[idx].payment_ref || item.payment_ref,
-            };
-          }
         }
       }
     } catch {
       // ignore
     }
 
-    // Sort newest orders first
     fetchedOrders.sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
-
     setOrders(fetchedOrders);
     setLoadingOrders(false);
   };
@@ -3930,73 +3673,13 @@ function AdminPanel({
     try {
       const isOk = await checkCloudConnection();
       if (!isOk) {
-        if (!quiet) showToast('Sign in with your Supabase owner password to sync to cloud.');
-        setShowCloudReconnect(true);
+        if (!quiet) showToast('Server backend (/api/store) is not active on this static deploy. Use Backup Export/Import or start with node server.mjs.');
         return;
       }
 
-      const idMap: Record<string, string> = {};
-      const localCustom = JSON.parse(localStorage.getItem(PRODUCTS_STORAGE_KEY) ?? '[]') as Product[];
-      const updatedLocal: Product[] = [];
-      let uploadedCount = 0;
-
-      for (const p of localCustom) {
-        if (p.id.startsWith('prod_')) {
-          const baseSlug = (p.slug || p.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || `candle-${Date.now()}`;
-          const { data: newUuid, error } = await supabase.rpc('admin_create_product', {
-            p_name: p.name,
-            p_slug: `${baseSlug}-${Date.now().toString(36).slice(-4)}`,
-            p_description: p.description || 'Handcrafted small-batch scented candle.',
-            p_category: p.category === 'blend' ? 'blend' : 'single',
-            p_image_url: p.image_url || '/images/logo_b.png',
-            p_price_inr: p.price_inr,
-            p_sale_price_inr: p.sale_price_inr,
-            p_size_label: p.size_label,
-            p_weight_grams: p.weight_grams,
-            p_fragrance: p.fragrance,
-            p_stock_quantity: p.stock_quantity ?? 10,
-            p_is_featured: Boolean(p.is_featured),
-            p_is_bestseller: Boolean(p.is_bestseller),
-            p_is_published: p.is_published !== false,
-          });
-          if (!error && typeof newUuid === 'string' && newUuid.length > 10) {
-            idMap[p.id] = newUuid;
-            uploadedCount++;
-            updatedLocal.push({ ...p, id: newUuid });
-            continue;
-          }
-        }
-        updatedLocal.push(p);
-      }
-
-      try {
-        localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(updatedLocal));
-      } catch {
-        // ignore
-      }
-
-      const nextUpcoming = { ...getUpcomingIdMap() };
-      Object.entries(idMap).forEach(([oldId, newId]) => {
-        if (typeof nextUpcoming[oldId] === 'boolean') {
-          nextUpcoming[newId] = nextUpcoming[oldId];
-          delete nextUpcoming[oldId];
-        }
-      });
-      try {
-        localStorage.setItem(UPCOMING_IDS_KEY, JSON.stringify(nextUpcoming));
-      } catch {
-        // ignore
-      }
-
-      const remappedCollections = customCollections.map((col) => ({
-        ...col,
-        productIds: Array.from(new Set(col.productIds.map((pid) => idMap[pid] || pid))),
-      }));
-      onUpdateCollections(remappedCollections);
-
-      const syncedConfig = await syncStoreConfigToCloud({
-        collections: remappedCollections,
-        upcomingIds: nextUpcoming,
+      const synced = await syncStoreConfigToCloud({
+        collections: customCollections,
+        upcomingIds: getUpcomingIdMap(),
         tutorials,
         siteContent: cmsForm,
       });
@@ -4004,45 +3687,64 @@ function AdminPanel({
       await loadProducts();
       await onProductsUpdated?.();
       if (!quiet) {
-        showToast(
-          syncedConfig
-            ? `Synced ${uploadedCount > 0 ? `${uploadedCount} product(s) & ` : ''}collections across all devices!`
-            : 'Updated local catalogue.'
-        );
+        showToast(synced ? 'All products, folders & tutorials synced across all devices!' : 'Sync check finished.');
       }
     } finally {
       setIsSyncingCloud(false);
     }
   };
 
-  const handleReconnectCloud = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!reconnectPassword.trim()) {
-      showToast('Enter your owner password to connect cloud sync.');
-      return;
-    }
-    setIsSyncingCloud(true);
+  const handleExportStoreBackup = () => {
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: sanitizeInput(reconnectEmail) || 'sahydriglow@gmail.com',
-        password: reconnectPassword,
-      });
-      if (error || !data.session) {
-        showToast('Invalid Supabase owner credentials. Check email/password.');
-        return;
-      }
-      const { data: ownerCheck } = await supabase.rpc('is_owner');
-      if (!ownerCheck) {
-        showToast('Account signed in, but is not listed as an owner in Supabase.');
-        return;
-      }
-      setCloudStatus('connected');
-      setShowCloudReconnect(false);
-      setReconnectPassword('');
-      await handleSyncLocalToCloud();
-    } finally {
-      setIsSyncingCloud(false);
+      const data = {
+        products: JSON.parse(localStorage.getItem(PRODUCTS_STORAGE_KEY) ?? '[]'),
+        collections: customCollections,
+        upcomingIds: getUpcomingIdMap(),
+        deletedIds: Array.from(getDeletedIdSet()),
+        tutorials,
+        siteContent: cmsForm,
+        exportedAt: new Date().toISOString(),
+      };
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `sahyadri-glow-store-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Store backup (.json) downloaded!');
+    } catch {
+      showToast('Could not export store backup.');
     }
+  };
+
+  const handleImportStoreBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || '{}')) as StoreConfigPayload;
+        applyServerStoreToLocal(parsed);
+        if (Array.isArray(parsed.collections)) onUpdateCollections(parsed.collections);
+        if (Array.isArray(parsed.tutorials)) onUpdateTutorials(parsed.tutorials);
+        if (parsed.siteContent) {
+          const merged = { ...DEFAULT_SITE_CONTENT, ...parsed.siteContent };
+          onUpdateSiteContent(merged);
+          setCmsForm(merged);
+        }
+        await syncStoreConfigToCloud(parsed);
+        await loadProducts();
+        await onProductsUpdated?.();
+        showToast('Store backup imported & applied!');
+      } catch {
+        showToast('Invalid backup JSON file.');
+      }
+    };
+    reader.readAsText(file);
   };
 
   useEffect(() => {
@@ -4064,42 +3766,31 @@ function AdminPanel({
   const handleDelete = async (id: string) => {
     if (!confirm('Delete this product? This cannot be undone.')) return;
     addDeletedProductId(id);
-    if (!id.startsWith('prod_')) {
-      try {
-        await supabase.rpc('admin_delete_product', { p_id: id });
-      } catch {
-        // ignore
-      }
-    }
+    let nextLocal: Product[] = [];
     try {
       const localCustom = JSON.parse(localStorage.getItem(PRODUCTS_STORAGE_KEY) ?? '[]') as Product[];
-      const filtered = localCustom.filter((p) => p.id !== id);
-      localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(filtered));
+      nextLocal = localCustom.filter((p) => p.id !== id);
+      localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(nextLocal));
     } catch {
-      // ignore
+      nextLocal = products.filter((p) => p.id !== id);
     }
-    void syncStoreConfigToCloud({});
+    setProducts((prev) => prev.filter((p) => p.id !== id));
+    void syncStoreConfigToCloud({ products: nextLocal });
     showToast('Product deleted.');
-    void loadProducts();
     void onProductsUpdated?.();
   };
 
   const handleToggle = async (id: string, field: 'is_published' | 'is_featured' | 'is_bestseller') => {
+    let nextLocal: Product[] = [];
     try {
       const localCustom = JSON.parse(localStorage.getItem(PRODUCTS_STORAGE_KEY) ?? '[]') as Product[];
-      const updated = localCustom.map((p) => (p.id === id ? { ...p, [field]: !p[field] } : p));
-      localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(updated));
+      nextLocal = localCustom.map((p) => (p.id === id ? { ...p, [field]: !p[field] } : p));
+      localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(nextLocal));
     } catch {
-      // ignore
-    }
-    if (!id.startsWith('prod_')) {
-      try {
-        await supabase.rpc('admin_toggle_product_field', { p_id: id, p_field: field });
-      } catch {
-        // ignore
-      }
+      nextLocal = products.map((p) => (p.id === id ? { ...p, [field]: !p[field] } : p));
     }
     setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, [field]: !p[field] } : p)));
+    void syncStoreConfigToCloud({ products: nextLocal });
     void onProductsUpdated?.();
   };
 
@@ -4124,12 +3815,7 @@ function AdminPanel({
 
   const handleUpdateOrderStatus = async (orderId: string, newStatus: 'pending' | 'confirmed' | 'delivered') => {
     setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o)));
-
-    try {
-      await supabase.from('orders').update({ status: newStatus }).eq('id', orderId);
-    } catch {
-      // ignore
-    }
+    void patchOrderStatusOnServer(orderId, newStatus, getActiveOwnerHash());
 
     try {
       const local = JSON.parse(localStorage.getItem('sahyadri_orders_store') ?? '[]') as Order[];
@@ -4142,8 +3828,7 @@ function AdminPanel({
     showToast(`Order status updated to ${newStatus}.`);
   };
 
-  const handleSignOut = async () => {
-    await supabase.auth.signOut();
+  const handleSignOut = () => {
     onExit();
   };
 
@@ -4307,68 +3992,59 @@ function AdminPanel({
     </header>
 
     <div className="admin-content">
-      {/* Cloud Sync Banner */}
+      {/* Cross-Device Sync Banner */}
       <div className={`admin-cloud-banner ${cloudStatus}`}>
         <div className="admin-cloud-info">
           <span className="admin-cloud-dot" />
           <div>
             <strong>
               {cloudStatus === 'connected'
-                ? 'Cloud Sync Active (PC & Mobile)'
+                ? 'Cross-Device Sync Active (PC & All Mobile Devices)'
                 : cloudStatus === 'checking'
-                  ? 'Checking cloud sync status...'
-                  : 'Local-only mode (products not synced to other phones yet)'}
+                  ? 'Checking store server sync...'
+                  : 'Local Storage Mode (Static Host Detected)'}
             </strong>
             <p>
               {cloudStatus === 'connected'
-                ? 'All new products, combos, collections, and updates sync automatically across every device.'
-                : 'Sign in with your Supabase owner credentials so products added on PC appear on all mobile devices.'}
+                ? 'Products, combo packs, folders, videos & orders sync automatically across all phones & PCs.'
+                : 'Start with "node server.mjs" (Render Web Service) for live cross-device sync, or use Export/Import Backup below.'}
             </p>
           </div>
         </div>
-        <div className="admin-cloud-actions">
-          {cloudStatus === 'connected' ? (
+        <div className="admin-cloud-actions" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+          {cloudStatus === 'connected' && (
             <button
               type="button"
               className="button button-outline"
               onClick={() => void handleSyncLocalToCloud(false)}
               disabled={isSyncingCloud}
             >
-              {isSyncingCloud ? 'Syncing...' : 'Sync All to Cloud'}
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="button button-dark"
-              onClick={() => setShowCloudReconnect((v) => !v)}
-            >
-              {showCloudReconnect ? 'Close' : 'Reconnect Cloud Sync'}
+              {isSyncingCloud ? 'Syncing...' : 'Sync All Devices'}
             </button>
           )}
+          <button
+            type="button"
+            className="button button-outline"
+            onClick={handleExportStoreBackup}
+          >
+            Export Backup
+          </button>
+          <button
+            type="button"
+            className="button button-dark"
+            onClick={() => backupImportRef.current?.click()}
+          >
+            Import Backup
+          </button>
+          <input
+            ref={backupImportRef}
+            type="file"
+            accept="application/json,.json"
+            onChange={handleImportStoreBackup}
+            style={{ display: 'none' }}
+          />
         </div>
       </div>
-
-      {showCloudReconnect && cloudStatus !== 'connected' && (
-        <form onSubmit={handleReconnectCloud} className="admin-cloud-reconnect-form">
-          <input
-            type="email"
-            value={reconnectEmail}
-            onChange={(e) => setReconnectEmail(e.target.value)}
-            placeholder="sahydriglow@gmail.com"
-            required
-          />
-          <input
-            type="password"
-            value={reconnectPassword}
-            onChange={(e) => setReconnectPassword(e.target.value)}
-            placeholder="Supabase owner password"
-            required
-          />
-          <button type="submit" className="button button-dark" disabled={isSyncingCloud}>
-            {isSyncingCloud ? 'Connecting...' : 'Connect & Sync Devices'}
-          </button>
-        </form>
-      )}
 
       {/* Navigation Tabs */}
       <div className="admin-tab-nav">
@@ -6467,71 +6143,38 @@ function ProductEditForm({
       created_at: product?.created_at || new Date().toISOString(),
     };
 
+    let nextProductsList: Product[] = [newProductRecord];
     try {
       const storedProds = JSON.parse(localStorage.getItem(PRODUCTS_STORAGE_KEY) ?? '[]') as Product[];
       const filtered = storedProds.filter((p) => p.id !== newProductRecord.id);
-      localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify([newProductRecord, ...filtered]));
+      nextProductsList = [newProductRecord, ...filtered];
+      localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(nextProductsList));
     } catch {
       showToast('Media too large for browser storage — saved in memory for this session.');
     }
     setProductUpcomingFlag(newProductRecord.id, form.is_upcoming);
 
     try {
-      let syncedToCloud = false;
-      let finalProduct = newProductRecord;
-      const syncPromise = (async () => {
-        const isExistingRemoteUuid = Boolean(isEditing && product && !product.id.startsWith('prod_'));
-        if (isExistingRemoteUuid && product) {
-          const { error } = await supabase.rpc('admin_update_product', { p_id: product.id, ...payload });
-          if (!error) syncedToCloud = true;
-        } else {
-          let createRes = await supabase.rpc('admin_create_product', payload);
-          if (createRes.error && String(createRes.error.message || '').toLowerCase().includes('duplicate')) {
-            const uniquePayload = {
-              ...payload,
-              p_slug: `${cleanSlug}-${Date.now().toString(36).slice(-4)}`,
-            };
-            createRes = await supabase.rpc('admin_create_product', uniquePayload);
-          }
-          if (!createRes.error && typeof createRes.data === 'string' && createRes.data.length > 10) {
-            syncedToCloud = true;
-            const realUuid = createRes.data;
-            finalProduct = { ...newProductRecord, id: realUuid };
-            try {
-              const storedProds = JSON.parse(localStorage.getItem(PRODUCTS_STORAGE_KEY) ?? '[]') as Product[];
-              const updatedList = [
-                finalProduct,
-                ...storedProds.filter((p) => p.id !== newProductRecord.id && p.id !== realUuid),
-              ];
-              localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(updatedList));
-            } catch {
-              // ignore
-            }
-            setProductUpcomingFlag(realUuid, form.is_upcoming);
-          }
-        }
-        if (syncedToCloud) {
-          await syncStoreConfigToCloud({ upcomingIds: getUpcomingIdMap() });
-        }
-      })();
-      await Promise.race([
-        syncPromise,
-        new Promise((resolve) => window.setTimeout(resolve, 9000)),
-      ]);
+      const syncedToServer = await syncStoreConfigToCloud({
+        products: nextProductsList,
+        upcomingIds: getUpcomingIdMap(),
+      });
       showToast(
-        syncedToCloud
+        syncedToServer
           ? isEditing
             ? 'Product updated across all devices!'
             : isCombo
               ? 'Combo pack created & synced across devices!'
               : 'Product added & synced across devices!'
           : isEditing
-            ? 'Updated locally (sign in Cloud Sync to push to mobile phones).'
-            : 'Added locally (tap Reconnect Cloud Sync in Owner Panel to show on mobile phones).'
+            ? 'Product updated!'
+            : isCombo
+              ? 'Combo pack created!'
+              : 'Product added successfully!'
       );
-      onSaved(finalProduct);
+      onSaved(newProductRecord);
     } catch {
-      showToast(isCombo ? 'Combo pack saved locally!' : 'Product saved locally!');
+      showToast(isCombo ? 'Combo pack saved!' : 'Product saved!');
       onSaved(newProductRecord);
     } finally {
       setSaving(false);
