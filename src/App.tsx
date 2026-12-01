@@ -246,16 +246,187 @@ const PRODUCTS_STORAGE_KEY = 'sahyadri_products_v3';
 const COLLECTIONS_STORAGE_KEY = 'sahyadri_collections_v3';
 const UPCOMING_IDS_KEY = 'sahyadri_upcoming_ids_v3';
 const TUTORIALS_STORAGE_KEY = 'sahyadri_tutorials_v3';
+const DELETED_IDS_KEY = 'sahyadri_deleted_ids_v3';
+const STORE_CONFIG_SLUG = '__sahyadri_store_config_v3__';
 const FRESH_START_CUTOFF = new Date('2026-11-30T17:00:00Z').getTime();
 
+function getDeletedIdSet(): Set<string> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DELETED_IDS_KEY) ?? '[]');
+    return new Set(Array.isArray(raw) ? raw : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function addDeletedProductId(id: string) {
+  try {
+    const set = getDeletedIdSet();
+    set.add(id);
+    localStorage.setItem(DELETED_IDS_KEY, JSON.stringify(Array.from(set)));
+  } catch {
+    // ignore
+  }
+}
+
 function filterBrandNewProducts(prods: Product[]): Product[] {
+  const deleted = getDeletedIdSet();
   return prods.filter((p) => {
+    if (p.slug === STORE_CONFIG_SLUG) return false;
+    if (deleted.has(p.id)) return false;
     if (LEGACY_SEED_KEYS.has(p.slug) || LEGACY_SEED_KEYS.has(p.id)) return false;
     if (p.id.startsWith('prod_')) return true;
     if (!p.created_at) return false;
     const ts = new Date(p.created_at).getTime();
     return Number.isFinite(ts) && ts >= FRESH_START_CUTOFF;
   });
+}
+
+type StoreConfigPayload = {
+  collections?: CustomCollection[];
+  upcomingIds?: Record<string, boolean>;
+  deletedIds?: string[];
+  tutorials?: TutorialVideo[];
+  siteContent?: SiteContent;
+  updatedAt?: string;
+};
+
+function extractStoreConfigFromProducts(prods: Product[]): StoreConfigPayload | null {
+  const row = prods.find((p) => p.slug === STORE_CONFIG_SLUG);
+  if (!row || !row.description) return null;
+  try {
+    const parsed = JSON.parse(row.description) as StoreConfigPayload;
+    if (!parsed || typeof parsed !== 'object') return null;
+
+    if (Array.isArray(parsed.collections)) {
+      try {
+        localStorage.setItem(COLLECTIONS_STORAGE_KEY, JSON.stringify(parsed.collections));
+      } catch {
+        // ignore
+      }
+    }
+    if (parsed.upcomingIds && typeof parsed.upcomingIds === 'object') {
+      try {
+        const mergedUpcoming = { ...getUpcomingIdMap(), ...parsed.upcomingIds };
+        localStorage.setItem(UPCOMING_IDS_KEY, JSON.stringify(mergedUpcoming));
+      } catch {
+        // ignore
+      }
+    }
+    if (Array.isArray(parsed.deletedIds)) {
+      try {
+        const mergedDeleted = new Set([...Array.from(getDeletedIdSet()), ...parsed.deletedIds]);
+        localStorage.setItem(DELETED_IDS_KEY, JSON.stringify(Array.from(mergedDeleted)));
+      } catch {
+        // ignore
+      }
+    }
+    if (Array.isArray(parsed.tutorials)) {
+      try {
+        const localTuts = JSON.parse(localStorage.getItem(TUTORIALS_STORAGE_KEY) ?? '[]') as TutorialVideo[];
+        const localById = new Map(localTuts.map((t) => [t.id, t]));
+        const mergedTuts = parsed.tutorials.map((t) => {
+          const localMatch = localById.get(t.id);
+          if (t.video_url.startsWith('idb://') && localMatch && localMatch.video_url) {
+            return localMatch;
+          }
+          return t;
+        });
+        localStorage.setItem(TUTORIALS_STORAGE_KEY, JSON.stringify(mergedTuts));
+      } catch {
+        // ignore
+      }
+    }
+    if (parsed.siteContent && typeof parsed.siteContent === 'object') {
+      try {
+        localStorage.setItem(
+          'sahyadri_site_content',
+          JSON.stringify({ ...DEFAULT_SITE_CONTENT, ...parsed.siteContent })
+        );
+      } catch {
+        // ignore
+      }
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function syncStoreConfigToCloud(partial: Partial<StoreConfigPayload>): Promise<boolean> {
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session) return false;
+    const { data: ownerCheck } = await supabase.rpc('is_owner');
+    if (!ownerCheck) return false;
+
+    const currentCollections =
+      partial.collections ??
+      (JSON.parse(localStorage.getItem(COLLECTIONS_STORAGE_KEY) ?? '[]') as CustomCollection[]);
+    const currentUpcoming = partial.upcomingIds ?? getUpcomingIdMap();
+    const currentDeleted = partial.deletedIds ?? Array.from(getDeletedIdSet());
+    const currentTutorials =
+      partial.tutorials ??
+      (JSON.parse(localStorage.getItem(TUTORIALS_STORAGE_KEY) ?? '[]') as TutorialVideo[]);
+    const currentSiteContent =
+      partial.siteContent ??
+      (JSON.parse(localStorage.getItem('sahyadri_site_content') ?? 'null') || DEFAULT_SITE_CONTENT);
+
+    const payloadJson = JSON.stringify({
+      collections: currentCollections,
+      upcomingIds: currentUpcoming,
+      deletedIds: currentDeleted,
+      tutorials: currentTutorials,
+      siteContent: currentSiteContent,
+      updatedAt: new Date().toISOString(),
+    } satisfies StoreConfigPayload);
+
+    const { data: existingList } = await supabase.rpc('admin_list_products');
+    const existingRow = Array.isArray(existingList)
+      ? (existingList as Product[]).find((p) => p.slug === STORE_CONFIG_SLUG)
+      : undefined;
+
+    if (existingRow) {
+      const { error } = await supabase.rpc('admin_update_product', {
+        p_id: existingRow.id,
+        p_name: 'Sahyadri Store Configuration',
+        p_slug: STORE_CONFIG_SLUG,
+        p_description: payloadJson,
+        p_category: 'blend',
+        p_image_url: '/images/logo_b.png',
+        p_price_inr: 0,
+        p_sale_price_inr: 0,
+        p_size_label: '__CONFIG__',
+        p_weight_grams: 0,
+        p_fragrance: '__CONFIG__',
+        p_stock_quantity: 0,
+        p_is_featured: false,
+        p_is_bestseller: false,
+        p_is_published: true,
+      });
+      return !error;
+    }
+
+    const { error } = await supabase.rpc('admin_create_product', {
+      p_name: 'Sahyadri Store Configuration',
+      p_slug: STORE_CONFIG_SLUG,
+      p_description: payloadJson,
+      p_category: 'blend',
+      p_image_url: '/images/logo_b.png',
+      p_price_inr: 0,
+      p_sale_price_inr: 0,
+      p_size_label: '__CONFIG__',
+      p_weight_grams: 0,
+      p_fragrance: '__CONFIG__',
+      p_stock_quantity: 0,
+      p_is_featured: false,
+      p_is_bestseller: false,
+      p_is_published: true,
+    });
+    return !error;
+  } catch {
+    return false;
+  }
 }
 
 function getUpcomingIdMap(): Record<string, boolean> {
@@ -778,6 +949,18 @@ function App() {
       prods = [...fallbackProducts];
     } else {
       prods = [...((data as Product[]) ?? fallbackProducts)];
+      const cloudConfig = extractStoreConfigFromProducts(prods);
+      if (cloudConfig) {
+        if (Array.isArray(cloudConfig.collections)) {
+          setCustomCollections(cloudConfig.collections);
+        }
+        if (Array.isArray(cloudConfig.tutorials)) {
+          setTutorials(cloudConfig.tutorials);
+        }
+        if (cloudConfig.siteContent) {
+          setSiteContent({ ...DEFAULT_SITE_CONTENT, ...cloudConfig.siteContent });
+        }
+      }
     }
 
     try {
@@ -3424,12 +3607,22 @@ function AdminLogin({ onClose, onSuccess, showToast }: { onClose: () => void; on
 
     // 1. Primary cryptographic hash check
     if (enteredHash === activeHash) {
+      let cloudConnected = false;
       try {
-        await supabase.auth.signInWithPassword({ email: sanitizeInput(email), password });
+        const targetEmail = sanitizeInput(email) || 'sahydriglow@gmail.com';
+        const { data: authData } = await supabase.auth.signInWithPassword({ email: targetEmail, password });
+        if (authData?.session) {
+          const { data: ownerRes } = await supabase.rpc('is_owner');
+          cloudConnected = Boolean(ownerRes);
+        }
       } catch {
         // Proceed with owner session
       }
-      showToast('Welcome back, owner.');
+      showToast(
+        cloudConnected
+          ? 'Welcome back, owner! Cloud sync active across all devices.'
+          : 'Signed in locally. Reconnect cloud password inside Owner Panel to sync across phones.'
+      );
       onSuccess();
       setLoading(false);
       return;
@@ -3608,6 +3801,28 @@ function AdminPanel({
   const [orderSearchQuery, setOrderSearchQuery] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<'all' | 'pending' | 'confirmed' | 'delivered'>('all');
   const [loadingOrders, setLoadingOrders] = useState(false);
+  const [cloudStatus, setCloudStatus] = useState<'checking' | 'connected' | 'local-only'>('checking');
+  const [showCloudReconnect, setShowCloudReconnect] = useState(false);
+  const [reconnectEmail, setReconnectEmail] = useState('sahydriglow@gmail.com');
+  const [reconnectPassword, setReconnectPassword] = useState('');
+  const [isSyncingCloud, setIsSyncingCloud] = useState(false);
+
+  const checkCloudConnection = async () => {
+    try {
+      const { data: sess } = await supabase.auth.getSession();
+      if (!sess.session) {
+        setCloudStatus('local-only');
+        return false;
+      }
+      const { data: isOwnerRes } = await supabase.rpc('is_owner');
+      const ok = Boolean(isOwnerRes);
+      setCloudStatus(ok ? 'connected' : 'local-only');
+      return ok;
+    } catch {
+      setCloudStatus('local-only');
+      return false;
+    }
+  };
 
   const loadProducts = async () => {
     setLoading(true);
@@ -3622,6 +3837,21 @@ function AdminPanel({
       }
     } else {
       prods = (data as Product[]) ?? fallbackProducts;
+    }
+
+    const cloudConfig = extractStoreConfigFromProducts(prods);
+    if (cloudConfig) {
+      if (Array.isArray(cloudConfig.collections)) {
+        onUpdateCollections(cloudConfig.collections);
+      }
+      if (Array.isArray(cloudConfig.tutorials)) {
+        onUpdateTutorials(cloudConfig.tutorials);
+      }
+      if (cloudConfig.siteContent) {
+        const mergedCms = { ...DEFAULT_SITE_CONTENT, ...cloudConfig.siteContent };
+        onUpdateSiteContent(mergedCms);
+        setCmsForm(mergedCms);
+      }
     }
 
     try {
@@ -3695,7 +3925,128 @@ function AdminPanel({
     setLoadingOrders(false);
   };
 
+  const handleSyncLocalToCloud = async (quiet = false) => {
+    setIsSyncingCloud(true);
+    try {
+      const isOk = await checkCloudConnection();
+      if (!isOk) {
+        if (!quiet) showToast('Sign in with your Supabase owner password to sync to cloud.');
+        setShowCloudReconnect(true);
+        return;
+      }
+
+      const idMap: Record<string, string> = {};
+      const localCustom = JSON.parse(localStorage.getItem(PRODUCTS_STORAGE_KEY) ?? '[]') as Product[];
+      const updatedLocal: Product[] = [];
+      let uploadedCount = 0;
+
+      for (const p of localCustom) {
+        if (p.id.startsWith('prod_')) {
+          const baseSlug = (p.slug || p.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || `candle-${Date.now()}`;
+          const { data: newUuid, error } = await supabase.rpc('admin_create_product', {
+            p_name: p.name,
+            p_slug: `${baseSlug}-${Date.now().toString(36).slice(-4)}`,
+            p_description: p.description || 'Handcrafted small-batch scented candle.',
+            p_category: p.category === 'blend' ? 'blend' : 'single',
+            p_image_url: p.image_url || '/images/logo_b.png',
+            p_price_inr: p.price_inr,
+            p_sale_price_inr: p.sale_price_inr,
+            p_size_label: p.size_label,
+            p_weight_grams: p.weight_grams,
+            p_fragrance: p.fragrance,
+            p_stock_quantity: p.stock_quantity ?? 10,
+            p_is_featured: Boolean(p.is_featured),
+            p_is_bestseller: Boolean(p.is_bestseller),
+            p_is_published: p.is_published !== false,
+          });
+          if (!error && typeof newUuid === 'string' && newUuid.length > 10) {
+            idMap[p.id] = newUuid;
+            uploadedCount++;
+            updatedLocal.push({ ...p, id: newUuid });
+            continue;
+          }
+        }
+        updatedLocal.push(p);
+      }
+
+      try {
+        localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(updatedLocal));
+      } catch {
+        // ignore
+      }
+
+      const nextUpcoming = { ...getUpcomingIdMap() };
+      Object.entries(idMap).forEach(([oldId, newId]) => {
+        if (typeof nextUpcoming[oldId] === 'boolean') {
+          nextUpcoming[newId] = nextUpcoming[oldId];
+          delete nextUpcoming[oldId];
+        }
+      });
+      try {
+        localStorage.setItem(UPCOMING_IDS_KEY, JSON.stringify(nextUpcoming));
+      } catch {
+        // ignore
+      }
+
+      const remappedCollections = customCollections.map((col) => ({
+        ...col,
+        productIds: Array.from(new Set(col.productIds.map((pid) => idMap[pid] || pid))),
+      }));
+      onUpdateCollections(remappedCollections);
+
+      const syncedConfig = await syncStoreConfigToCloud({
+        collections: remappedCollections,
+        upcomingIds: nextUpcoming,
+        tutorials,
+        siteContent: cmsForm,
+      });
+
+      await loadProducts();
+      await onProductsUpdated?.();
+      if (!quiet) {
+        showToast(
+          syncedConfig
+            ? `Synced ${uploadedCount > 0 ? `${uploadedCount} product(s) & ` : ''}collections across all devices!`
+            : 'Updated local catalogue.'
+        );
+      }
+    } finally {
+      setIsSyncingCloud(false);
+    }
+  };
+
+  const handleReconnectCloud = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reconnectPassword.trim()) {
+      showToast('Enter your owner password to connect cloud sync.');
+      return;
+    }
+    setIsSyncingCloud(true);
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: sanitizeInput(reconnectEmail) || 'sahydriglow@gmail.com',
+        password: reconnectPassword,
+      });
+      if (error || !data.session) {
+        showToast('Invalid Supabase owner credentials. Check email/password.');
+        return;
+      }
+      const { data: ownerCheck } = await supabase.rpc('is_owner');
+      if (!ownerCheck) {
+        showToast('Account signed in, but is not listed as an owner in Supabase.');
+        return;
+      }
+      setCloudStatus('connected');
+      setShowCloudReconnect(false);
+      setReconnectPassword('');
+      await handleSyncLocalToCloud();
+    } finally {
+      setIsSyncingCloud(false);
+    }
+  };
+
   useEffect(() => {
+    void checkCloudConnection();
     void loadProducts();
     void loadOrders();
 
@@ -3712,10 +4063,13 @@ function AdminPanel({
 
   const handleDelete = async (id: string) => {
     if (!confirm('Delete this product? This cannot be undone.')) return;
-    try {
-      await supabase.rpc('admin_delete_product', { p_id: id });
-    } catch {
-      // ignore
+    addDeletedProductId(id);
+    if (!id.startsWith('prod_')) {
+      try {
+        await supabase.rpc('admin_delete_product', { p_id: id });
+      } catch {
+        // ignore
+      }
     }
     try {
       const localCustom = JSON.parse(localStorage.getItem(PRODUCTS_STORAGE_KEY) ?? '[]') as Product[];
@@ -3724,6 +4078,7 @@ function AdminPanel({
     } catch {
       // ignore
     }
+    void syncStoreConfigToCloud({});
     showToast('Product deleted.');
     void loadProducts();
     void onProductsUpdated?.();
@@ -3737,10 +4092,12 @@ function AdminPanel({
     } catch {
       // ignore
     }
-    try {
-      await supabase.rpc('admin_toggle_product_field', { p_id: id, p_field: field });
-    } catch {
-      // ignore
+    if (!id.startsWith('prod_')) {
+      try {
+        await supabase.rpc('admin_toggle_product_field', { p_id: id, p_field: field });
+      } catch {
+        // ignore
+      }
     }
     setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, [field]: !p[field] } : p)));
     void onProductsUpdated?.();
@@ -3756,6 +4113,7 @@ function AdminPanel({
           : p
       )
     );
+    void syncStoreConfigToCloud({ upcomingIds: getUpcomingIdMap() });
     void onProductsUpdated?.();
     showToast(
       nextState
@@ -3800,6 +4158,7 @@ function AdminPanel({
     onUpdateCollections(updated);
     setIsAddingCollection(false);
     setEditingCollection(null);
+    void syncStoreConfigToCloud({ collections: updated });
     showToast(`Collection "${col.name}" saved successfully.`);
   };
 
@@ -3807,6 +4166,7 @@ function AdminPanel({
     if (!confirm('Are you sure you want to delete this collection?')) return;
     const updated = customCollections.filter((c) => c.id !== id);
     onUpdateCollections(updated);
+    void syncStoreConfigToCloud({ collections: updated });
     showToast('Collection deleted.');
   };
 
@@ -3815,6 +4175,7 @@ function AdminPanel({
       c.id === id ? { ...c, is_published: !c.is_published } : c
     );
     onUpdateCollections(updated);
+    void syncStoreConfigToCloud({ collections: updated });
     showToast('Collection visibility updated.');
   };
 
@@ -3826,24 +4187,28 @@ function AdminPanel({
     onUpdateTutorials(updated);
     setIsAddingTutorial(false);
     setEditingTutorial(null);
+    void syncStoreConfigToCloud({ tutorials: updated });
     showToast(`Tutorial "${tut.title}" saved!`);
   };
 
   const handleDeleteTutorial = (id: string) => {
     if (!confirm('Delete this tutorial video?')) return;
-    onUpdateTutorials(tutorials.filter((t) => t.id !== id));
+    const updated = tutorials.filter((t) => t.id !== id);
+    onUpdateTutorials(updated);
+    void syncStoreConfigToCloud({ tutorials: updated });
     showToast('Tutorial video deleted.');
   };
 
   const handleToggleTutorialPublished = (id: string) => {
-    onUpdateTutorials(
-      tutorials.map((t) => (t.id === id ? { ...t, is_published: !t.is_published } : t))
-    );
+    const updated = tutorials.map((t) => (t.id === id ? { ...t, is_published: !t.is_published } : t));
+    onUpdateTutorials(updated);
+    void syncStoreConfigToCloud({ tutorials: updated });
     showToast('Tutorial visibility updated.');
   };
 
   const handleSaveCms = () => {
     onUpdateSiteContent(cmsForm);
+    void syncStoreConfigToCloud({ siteContent: cmsForm });
     showToast('Website content saved & updated live!');
   };
 
@@ -3851,6 +4216,7 @@ function AdminPanel({
     if (!confirm('Reset all website text to factory defaults?')) return;
     setCmsForm(DEFAULT_SITE_CONTENT);
     onUpdateSiteContent(DEFAULT_SITE_CONTENT);
+    void syncStoreConfigToCloud({ siteContent: DEFAULT_SITE_CONTENT });
     showToast('Website content reset to defaults.');
   };
 
@@ -3941,6 +4307,69 @@ function AdminPanel({
     </header>
 
     <div className="admin-content">
+      {/* Cloud Sync Banner */}
+      <div className={`admin-cloud-banner ${cloudStatus}`}>
+        <div className="admin-cloud-info">
+          <span className="admin-cloud-dot" />
+          <div>
+            <strong>
+              {cloudStatus === 'connected'
+                ? 'Cloud Sync Active (PC & Mobile)'
+                : cloudStatus === 'checking'
+                  ? 'Checking cloud sync status...'
+                  : 'Local-only mode (products not synced to other phones yet)'}
+            </strong>
+            <p>
+              {cloudStatus === 'connected'
+                ? 'All new products, combos, collections, and updates sync automatically across every device.'
+                : 'Sign in with your Supabase owner credentials so products added on PC appear on all mobile devices.'}
+            </p>
+          </div>
+        </div>
+        <div className="admin-cloud-actions">
+          {cloudStatus === 'connected' ? (
+            <button
+              type="button"
+              className="button button-outline"
+              onClick={() => void handleSyncLocalToCloud(false)}
+              disabled={isSyncingCloud}
+            >
+              {isSyncingCloud ? 'Syncing...' : 'Sync All to Cloud'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="button button-dark"
+              onClick={() => setShowCloudReconnect((v) => !v)}
+            >
+              {showCloudReconnect ? 'Close' : 'Reconnect Cloud Sync'}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {showCloudReconnect && cloudStatus !== 'connected' && (
+        <form onSubmit={handleReconnectCloud} className="admin-cloud-reconnect-form">
+          <input
+            type="email"
+            value={reconnectEmail}
+            onChange={(e) => setReconnectEmail(e.target.value)}
+            placeholder="sahydriglow@gmail.com"
+            required
+          />
+          <input
+            type="password"
+            value={reconnectPassword}
+            onChange={(e) => setReconnectPassword(e.target.value)}
+            placeholder="Supabase owner password"
+            required
+          />
+          <button type="submit" className="button button-dark" disabled={isSyncingCloud}>
+            {isSyncingCloud ? 'Connecting...' : 'Connect & Sync Devices'}
+          </button>
+        </form>
+      )}
+
       {/* Navigation Tabs */}
       <div className="admin-tab-nav">
         <button
@@ -3985,6 +4414,25 @@ function AdminPanel({
         const currentShopProducts = products.filter((p) => !p.is_upcoming);
         return (
         <>
+          <div className="admin-collections-header admin-mobile-shop-bar">
+            <div>
+              <h3>Current Shop Products</h3>
+              <p>Add candles or combo packs, then organise them inside Collection Folders for customers.</p>
+            </div>
+            <div className="admin-product-btn-group">
+              <button
+                type="button"
+                className="button button-combo-header"
+                onClick={() => setIsAddingCombo(true)}
+              >
+                <Sparkles size={16} /> + Add Combo Pack
+              </button>
+              <button type="button" className="button button-dark" onClick={() => setIsAdding(true)}>
+                <Plus size={16} /> Add product
+              </button>
+            </div>
+          </div>
+
           <div className="admin-stats">
             <div className="admin-stat"><Package size={20} /><div><b>{currentShopProducts.length}</b><span>Current Shop</span></div></div>
             <div className="admin-stat"><Eye size={20} /><div><b>{currentShopProducts.filter(p => p.is_published).length}</b><span>Published</span></div></div>
@@ -5313,7 +5761,7 @@ function CollectionEditModal({
           const rawUrl = reader.result as string;
           const img = new Image();
           img.onload = () => {
-            const MAX = 960;
+            const MAX = 640;
             let w = img.width;
             let h = img.height;
             if (w > MAX || h > MAX) {
@@ -5327,7 +5775,7 @@ function CollectionEditModal({
             const ctx = canvas.getContext('2d');
             if (ctx) {
               ctx.drawImage(img, 0, 0, w, h);
-              resolve(canvas.toDataURL('image/jpeg', 0.8));
+              resolve(canvas.toDataURL('image/jpeg', 0.72));
             } else {
               resolve(rawUrl);
             }
@@ -6029,41 +6477,61 @@ function ProductEditForm({
     setProductUpcomingFlag(newProductRecord.id, form.is_upcoming);
 
     try {
+      let syncedToCloud = false;
+      let finalProduct = newProductRecord;
       const syncPromise = (async () => {
-        let error;
-        if (isEditing && product) {
-          ({ error } = await supabase.rpc('admin_update_product', { p_id: product.id, ...payload }));
+        const isExistingRemoteUuid = Boolean(isEditing && product && !product.id.startsWith('prod_'));
+        if (isExistingRemoteUuid && product) {
+          const { error } = await supabase.rpc('admin_update_product', { p_id: product.id, ...payload });
+          if (!error) syncedToCloud = true;
         } else {
-          ({ error } = await supabase.rpc('admin_create_product', payload));
+          let createRes = await supabase.rpc('admin_create_product', payload);
+          if (createRes.error && String(createRes.error.message || '').toLowerCase().includes('duplicate')) {
+            const uniquePayload = {
+              ...payload,
+              p_slug: `${cleanSlug}-${Date.now().toString(36).slice(-4)}`,
+            };
+            createRes = await supabase.rpc('admin_create_product', uniquePayload);
+          }
+          if (!createRes.error && typeof createRes.data === 'string' && createRes.data.length > 10) {
+            syncedToCloud = true;
+            const realUuid = createRes.data;
+            finalProduct = { ...newProductRecord, id: realUuid };
+            try {
+              const storedProds = JSON.parse(localStorage.getItem(PRODUCTS_STORAGE_KEY) ?? '[]') as Product[];
+              const updatedList = [
+                finalProduct,
+                ...storedProds.filter((p) => p.id !== newProductRecord.id && p.id !== realUuid),
+              ];
+              localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(updatedList));
+            } catch {
+              // ignore
+            }
+            setProductUpcomingFlag(realUuid, form.is_upcoming);
+          }
         }
-        if (error) {
-          await supabase.from('products').upsert({
-            id: newProductRecord.id,
-            name: cleanName,
-            slug: cleanSlug,
-            description: cleanDescription,
-            category: isCombo ? 'blend' : form.category,
-            image_url: mainImageUrl.trim() || '/images/logo_b.png',
-            price_inr: parsedPrice,
-            sale_price_inr: parsedSalePrice,
-            size_label: form.size_label || (isCombo ? `Combo Pack (${Math.max(1, totalComboCandles)} Candles)` : null),
-            weight_grams: parsedWeight,
-            fragrance: form.fragrance || (isCombo ? 'Assorted Blend' : null),
-            stock_quantity: parsedStock,
-            is_featured: form.is_featured,
-            is_bestseller: form.is_bestseller,
-            is_published: form.is_published,
-          });
+        if (syncedToCloud) {
+          await syncStoreConfigToCloud({ upcomingIds: getUpcomingIdMap() });
         }
       })();
       await Promise.race([
         syncPromise,
-        new Promise((resolve) => window.setTimeout(resolve, 4000)),
+        new Promise((resolve) => window.setTimeout(resolve, 9000)),
       ]);
-      showToast(isEditing ? 'Product updated.' : isCombo ? 'Combo pack created successfully!' : 'Product added successfully!');
-      onSaved(newProductRecord);
+      showToast(
+        syncedToCloud
+          ? isEditing
+            ? 'Product updated across all devices!'
+            : isCombo
+              ? 'Combo pack created & synced across devices!'
+              : 'Product added & synced across devices!'
+          : isEditing
+            ? 'Updated locally (sign in Cloud Sync to push to mobile phones).'
+            : 'Added locally (tap Reconnect Cloud Sync in Owner Panel to show on mobile phones).'
+      );
+      onSaved(finalProduct);
     } catch {
-      showToast(isCombo ? 'Combo pack saved!' : 'Product saved!');
+      showToast(isCombo ? 'Combo pack saved locally!' : 'Product saved locally!');
       onSaved(newProductRecord);
     } finally {
       setSaving(false);

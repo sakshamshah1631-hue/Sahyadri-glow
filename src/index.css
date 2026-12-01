@@ -1236,6 +1236,19 @@ input, textarea, select {
   animation: fadeIn 0.25s ease;
 }
 
+.product-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(43, 37, 32, 0.55);
+  backdrop-filter: blur(4px);
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  animation: fadeIn 0.25s ease;
+}
+
 @keyframes fadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -7592,5 +7605,251 @@ body,
 
   .multi-image-preview-grid {
     grid-template-columns: repeat(2, 1fr) !important;
+  }
+}
+
+/* =====================================================================
+   CLOUD SYNC BANNER & MOBILE MODAL / ADMIN OVERHAUL
+   ===================================================================== */
+.admin-cloud-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  margin-bottom: 18px;
+  border: 1px solid rgba(43, 33, 27, 0.12);
+}
+
+.admin-cloud-banner.connected {
+  background: #effaf2;
+  border-color: #a9dec0;
+  color: #165934;
+}
+
+.admin-cloud-banner.local-only {
+  background: #fff8eb;
+  border-color: #f3c882;
+  color: #7c4a08;
+}
+
+.admin-cloud-banner.checking {
+  background: #f8f5f1;
+  color: #4a3f38;
+}
+
+.admin-cloud-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.admin-cloud-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: currentColor;
+}
+
+.admin-cloud-info strong {
+  display: block;
+  font-size: 0.92rem;
+}
+
+.admin-cloud-info p {
+  margin: 2px 0 0;
+  font-size: 0.82rem;
+  opacity: 0.88;
+}
+
+.admin-cloud-actions {
+  flex-shrink: 0;
+}
+
+.admin-cloud-reconnect-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 14px 16px;
+  background: #ffffff;
+  border: 1px solid #e7d9ca;
+  border-radius: 12px;
+  margin-bottom: 18px;
+}
+
+.admin-cloud-reconnect-form input {
+  flex: 1 1 200px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #faf7f3;
+}
+
+.admin-mobile-shop-bar {
+  margin-bottom: 18px;
+}
+
+@media (max-width: 768px) {
+  .admin-cloud-banner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding: 12px 14px;
+  }
+
+  .admin-cloud-actions .button,
+  .admin-cloud-reconnect-form .button {
+    width: 100%;
+    justify-content: center;
+  }
+
+  /* Fix EVERY modal positioning on mobile so virtual keyboards & scrolling never clip buttons */
+  .modal-backdrop,
+  .product-modal-backdrop {
+    display: flex !important;
+    align-items: flex-end !important;
+    justify-content: center !important;
+    padding: 8px 6px 0 !important;
+    overflow-y: auto !important;
+  }
+
+  .product-edit-modal,
+  .collection-modal-box,
+  .product-modal,
+  .custom-box-modal,
+  .checkout-modal,
+  .admin-login-box,
+  .customer-auth-modal,
+  .new-launch-popup-modal {
+    position: relative !important;
+    top: auto !important;
+    left: auto !important;
+    transform: none !important;
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 91dvh !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    border-radius: 18px 18px 0 0 !important;
+    animation: none !important;
+  }
+
+  .product-edit-modal,
+  .checkout-modal,
+  .custom-box-modal,
+  .admin-login-box {
+    padding: 20px 14px 20px !important;
+  }
+
+  .collection-modal-box {
+    padding: 16px 14px 16px !important;
+  }
+
+  .collection-form-scrollable {
+    padding: 12px 2px !important;
+  }
+
+  .product-modal-header {
+    padding: 4px 36px 12px 0 !important;
+  }
+
+  .product-edit-header-row {
+    padding-right: 38px !important;
+  }
+
+  .modal-close {
+    top: 12px !important;
+    right: 12px !important;
+    z-index: 30 !important;
+  }
+
+  /* Inside ProductEditForm & Combo builder mobile fit */
+  .image-input-options {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+  }
+
+  .image-upload-file-btn {
+    width: 100% !important;
+    justify-content: center !important;
+    min-height: 44px !important;
+  }
+
+  .image-url-row {
+    width: 100% !important;
+    min-width: 0 !important;
+    flex: none !important;
+    padding: 4px 8px !important;
+  }
+
+  .image-url-row input {
+    min-width: 0 !important;
+    width: 100% !important;
+  }
+
+  .combo-add-picker-row {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  .combo-picker-select,
+  .combo-add-item-btn {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .combo-qty-picker {
+    justify-content: space-between !important;
+  }
+
+  /* Prevent iOS/Android viewport zoom & keep sticky action bar reachable */
+  .product-edit-modal input,
+  .product-edit-modal textarea,
+  .product-edit-modal select,
+  .collection-modal-box input,
+  .collection-modal-box textarea,
+  .collection-modal-box select,
+  .checkout-modal input,
+  .checkout-modal textarea,
+  .admin-login-box input {
+    font-size: 16px !important;
+  }
+
+  .edit-form-actions,
+  .product-modal-actions {
+    position: sticky !important;
+    bottom: -20px !important;
+    background: var(--cream) !important;
+    padding: 12px 0 8px !important;
+    z-index: 10 !important;
+    margin-top: 8px !important;
+  }
+
+  .edit-form-actions .button,
+  .product-modal-actions .button {
+    min-height: 46px !important;
+    font-size: 0.95rem !important;
+  }
+
+  /* Product modal mobile layout refinements */
+  .modal-content {
+    padding: 18px 16px 24px !important;
+  }
+
+  .modal-gallery-main {
+    min-height: 230px !important;
+  }
+
+  .add-button,
+  .product-add-button {
+    min-width: 68px !important;
+    width: auto !important;
+    padding: 7px 12px !important;
   }
 }
