@@ -323,11 +323,111 @@ function parseVideoEmbed(url: string): { type: 'youtube' | 'vimeo' | 'video'; sr
 }
 
 const MAX_PRODUCT_MEDIA = 8;
+const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024; // 100MB
+
+const idbMediaUrlCache = new Map<string, string>();
+
+function openMediaDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof window === 'undefined' || !window.indexedDB) {
+      reject(new Error('IndexedDB not supported'));
+      return;
+    }
+    const req = window.indexedDB.open('sahyadri_media_db', 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('videos')) {
+        db.createObjectStore('videos');
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('Failed to open media DB'));
+  });
+}
+
+async function saveVideoBlobToIdb(blob: Blob): Promise<string> {
+  const key = `vid_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const ref = `idb://${key}`;
+  const objUrl = URL.createObjectURL(blob);
+  idbMediaUrlCache.set(ref, objUrl);
+  try {
+    const db = await openMediaDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('videos', 'readwrite');
+      tx.objectStore('videos').put(blob, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    return ref;
+  } catch {
+    return objUrl;
+  }
+}
+
+async function resolveIdbMediaUrl(src: string): Promise<string> {
+  if (!src || !src.startsWith('idb://')) return src;
+  const cached = idbMediaUrlCache.get(src);
+  if (cached) return cached;
+  const key = src.slice(6);
+  try {
+    const db = await openMediaDb();
+    const blob = await new Promise<Blob | undefined>((resolve, reject) => {
+      const tx = db.transaction('videos', 'readonly');
+      const req = tx.objectStore('videos').get(key);
+      req.onsuccess = () => resolve(req.result as Blob | undefined);
+      req.onerror = () => reject(req.error);
+    });
+    if (blob) {
+      const url = URL.createObjectURL(blob);
+      idbMediaUrlCache.set(src, url);
+      return url;
+    }
+  } catch {
+    // ignore
+  }
+  return '';
+}
+
+function SmartVideo({
+  src,
+  ...props
+}: React.VideoHTMLAttributes<HTMLVideoElement> & { src: string }) {
+  const [resolvedSrc, setResolvedSrc] = useState<string>(() =>
+    src.startsWith('idb://') ? (idbMediaUrlCache.get(src) ?? '') : src
+  );
+
+  useEffect(() => {
+    let active = true;
+    if (!src.startsWith('idb://')) {
+      setResolvedSrc(src);
+      return;
+    }
+    const cached = idbMediaUrlCache.get(src);
+    if (cached) {
+      setResolvedSrc(cached);
+      return;
+    }
+    void resolveIdbMediaUrl(src).then((url) => {
+      if (active && url) setResolvedSrc(url);
+    });
+    return () => {
+      active = false;
+    };
+  }, [src]);
+
+  return <video src={resolvedSrc || undefined} {...props} />;
+}
 
 function isVideoMedia(src: string): boolean {
   const trimmed = (src || '').trim();
   if (!trimmed) return false;
-  if (trimmed.startsWith('data:video/')) return true;
+  if (
+    trimmed.startsWith('data:video/') ||
+    trimmed.startsWith('idb://') ||
+    trimmed.startsWith('blob:')
+  ) {
+    return true;
+  }
   if (/\.(mp4|webm|mov|m4v|ogg)(\?.*)?$/i.test(trimmed)) return true;
   const parsed = parseVideoEmbed(trimmed);
   return parsed.type === 'youtube' || parsed.type === 'vimeo';
@@ -1206,7 +1306,7 @@ function App() {
                       <article className="tutorial-card" key={tut.id}>
                         <div className="tutorial-video-frame">
                           {embed.type === 'video' ? (
-                            <video src={embed.src} controls playsInline preload="metadata" />
+                            <SmartVideo src={embed.src} controls playsInline preload="metadata" />
                           ) : (
                             <iframe
                               src={embed.src}
@@ -1811,7 +1911,7 @@ function ProductCard({ product, onSelect, onAdd, compact = false }: { product: P
               <span>{currentEmbed.type === 'youtube' ? 'YouTube Video' : 'Vimeo Video'}</span>
             </div>
           ) : (
-            <video src={currentMedia} muted playsInline loop autoPlay preload="metadata" />
+            <SmartVideo src={currentMedia} muted playsInline loop autoPlay preload="metadata" />
           )
         ) : (
           <img src={currentMedia} alt={`Sahyadri Glow ${product.name} candle`} width="470" height="325" loading="lazy" decoding="async" />
@@ -2009,7 +2109,7 @@ function ProductModal({ product, onClose, onAdd }: { product: Product; onClose: 
                 );
               }
               return (
-                <video
+                <SmartVideo
                   src={currentMedia}
                   controls
                   playsInline
@@ -2075,7 +2175,7 @@ function ProductModal({ product, onClose, onAdd }: { product: Product; onClose: 
                       </div>
                     ) : (
                       <>
-                        <video src={mediaUrl} muted playsInline preload="metadata" />
+                        <SmartVideo src={mediaUrl} muted playsInline preload="metadata" />
                         <span className="modal-thumb-play-dot"><Play size={10} /></span>
                       </>
                     )
@@ -4036,7 +4136,7 @@ function AdminPanel({
                   <div className="admin-collection-card" key={tut.id}>
                     <div className="admin-tutorial-preview">
                       {embed.type === 'video' ? (
-                        <video src={embed.src} controls playsInline preload="metadata" />
+                        <SmartVideo src={embed.src} controls playsInline preload="metadata" />
                       ) : (
                         <iframe
                           src={embed.src}
@@ -4987,26 +5087,28 @@ function TutorialEditModal({
   const [description, setDescription] = useState(tutorial?.description ?? '');
   const [isPublished, setIsPublished] = useState(tutorial?.is_published ?? true);
 
-  const handleVideoFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const [isUploadingVideo, setIsUploadingVideo] = useState(false);
+
+  const handleVideoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     if (!file.type.startsWith('video/')) {
       showToast('Please select a valid video file (MP4, WebM, MOV).');
       return;
     }
-    if (file.size > 4 * 1024 * 1024) {
-      showToast('For browser storage, uploaded video files must be under 4MB. For longer videos, paste a YouTube or MP4 URL!');
+    if (file.size > MAX_VIDEO_UPLOAD_BYTES) {
+      showToast('Video file exceeds 100MB limit. For larger videos, paste a YouTube or MP4 URL!');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setVideoUrl(reader.result);
-        showToast('Video loaded! Click Save Tutorial to publish.');
-      }
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    setIsUploadingVideo(true);
+    try {
+      const refUrl = await saveVideoBlobToIdb(file);
+      setVideoUrl(refUrl);
+      showToast(`Video (${(file.size / (1024 * 1024)).toFixed(1)} MB) ready! Click Save Tutorial to publish.`);
+    } finally {
+      setIsUploadingVideo(false);
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -5081,13 +5183,27 @@ function TutorialEditModal({
               <input
                 type="text"
                 placeholder="https://www.youtube.com/watch?v=... or https://.../video.mp4"
-                value={videoUrl.startsWith('data:video/') ? '(Uploaded local video file ready)' : videoUrl}
+                value={
+                  videoUrl.startsWith('data:video/') ||
+                  videoUrl.startsWith('idb://') ||
+                  videoUrl.startsWith('blob:')
+                    ? '(Uploaded video file ready — stored locally)'
+                    : videoUrl
+                }
                 onChange={(e) => {
-                  if (!videoUrl.startsWith('data:video/')) {
+                  if (
+                    !videoUrl.startsWith('data:video/') &&
+                    !videoUrl.startsWith('idb://') &&
+                    !videoUrl.startsWith('blob:')
+                  ) {
                     setVideoUrl(e.target.value);
                   }
                 }}
-                readOnly={videoUrl.startsWith('data:video/')}
+                readOnly={
+                  videoUrl.startsWith('data:video/') ||
+                  videoUrl.startsWith('idb://') ||
+                  videoUrl.startsWith('blob:')
+                }
                 required
               />
               <div className="tutorial-upload-row">
@@ -5095,10 +5211,13 @@ function TutorialEditModal({
                   type="button"
                   className="picker-quick-btn"
                   onClick={() => videoFileRef.current?.click()}
+                  disabled={isUploadingVideo}
                 >
-                  <Upload size={14} /> Or upload video file from device (max 4MB)
+                  <Upload size={14} /> {isUploadingVideo ? 'Saving video...' : 'Upload video file from device (max 100MB)'}
                 </button>
-                {videoUrl.startsWith('data:video/') && (
+                {(videoUrl.startsWith('data:video/') ||
+                  videoUrl.startsWith('idb://') ||
+                  videoUrl.startsWith('blob:')) && (
                   <button
                     type="button"
                     className="picker-quick-btn"
@@ -5603,25 +5722,29 @@ function ProductEditForm({
         finishOne();
         return;
       }
-      if (isImg && file.size > 10 * 1024 * 1024) {
-        showToast('Image size exceeds 10MB.');
+      if (isImg && file.size > 20 * 1024 * 1024) {
+        showToast('Image size exceeds 20MB.');
         finishOne();
         return;
       }
-      if (isVid && file.size > 6 * 1024 * 1024) {
-        showToast('Direct video upload max 6MB (use YouTube/Vimeo or MP4 URL for larger videos).');
+      if (isVid && file.size > MAX_VIDEO_UPLOAD_BYTES) {
+        showToast('Video upload max 100MB (or paste a YouTube/Vimeo/MP4 URL for larger videos).');
         finishOne();
+        return;
+      }
+
+      if (isVid) {
+        void saveVideoBlobToIdb(file)
+          .then((refUrl) => {
+            if (refUrl) newlyAdded.push(refUrl);
+          })
+          .finally(() => finishOne());
         return;
       }
 
       const reader = new FileReader();
       reader.onload = (event) => {
         const resultUrl = event.target?.result as string;
-        if (isVid) {
-          if (resultUrl) newlyAdded.push(resultUrl);
-          finishOne();
-          return;
-        }
         const img = new Image();
         img.onload = () => {
           const maxDim = 960;
@@ -6276,7 +6399,7 @@ function ProductEditForm({
                             <span>{embed.type === 'youtube' ? 'YouTube' : 'Vimeo'}</span>
                           </div>
                         ) : (
-                          <video src={mediaUrl} muted playsInline preload="metadata" />
+                          <SmartVideo src={mediaUrl} muted playsInline preload="metadata" />
                         )
                       ) : (
                         <img src={mediaUrl} alt={`Preview ${idx + 1}`} />

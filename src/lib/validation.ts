@@ -53,6 +53,8 @@ export const productSchema = z.object({
   image_url: z.string().min(1, 'Product media is required').refine(
     (val) =>
       val.startsWith('__MULTI__[') ||
+      val.startsWith('idb://') ||
+      val.startsWith('blob:') ||
       val.startsWith('data:image/') ||
       val.startsWith('data:video/') ||
       val.startsWith('http://') ||
