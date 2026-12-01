@@ -485,6 +485,11 @@ function getProductImages(product: Product): string[] {
   return ['/images/logo_b.png'];
 }
 
+function getProductPrimaryPhoto(product: Product): string {
+  const media = getProductImages(product);
+  return media.find((src) => !isVideoMedia(src)) || '/images/logo_b.png';
+}
+
 function getProductPricing(product: Product): { realPrice: number; salePrice: number; hasDiscount: boolean } {
   if (product.price_inr !== null && product.sale_price_inr !== null) {
     const realPrice = Math.max(product.price_inr, product.sale_price_inr);
@@ -574,6 +579,7 @@ function App() {
       localStorage.setItem(COLLECTIONS_STORAGE_KEY, JSON.stringify(cols));
     } catch (e) {
       console.error('Failed to save collections to localStorage', e);
+      showToast('Browser storage full. Collection kept for this session — use smaller cover photos.');
     }
   };
 
@@ -593,6 +599,7 @@ function App() {
       localStorage.setItem(TUTORIALS_STORAGE_KEY, JSON.stringify(list));
     } catch (e) {
       console.error('Failed to save tutorials to localStorage', e);
+      showToast('Browser storage full. Try using a YouTube or MP4 URL for larger videos.');
     }
   };
 
@@ -956,7 +963,7 @@ function App() {
   };
   const navigate = (id: string) => {
     setIsMenuOpen(false);
-    if (activePage !== 'home' && (id === 'top' || id === 'shop')) {
+    if (activePage !== 'home') {
       switchPage('home', id);
       return;
     }
@@ -965,21 +972,24 @@ function App() {
 
   if (isAdminMode) {
     return (
-      <AdminPanel
-        onExit={() => {
-          setIsAdminMode(false);
-          void refreshProducts();
-        }}
-        showToast={showToast}
-        siteContent={siteContent}
-        onUpdateSiteContent={updateSiteContent}
-        customCollections={customCollections}
-        onUpdateCollections={updateCollections}
-        tutorials={tutorials}
-        onUpdateTutorials={updateTutorials}
-        availableProducts={products}
-        onProductsUpdated={refreshProducts}
-      />
+      <>
+        <AdminPanel
+          onExit={() => {
+            setIsAdminMode(false);
+            void refreshProducts();
+          }}
+          showToast={showToast}
+          siteContent={siteContent}
+          onUpdateSiteContent={updateSiteContent}
+          customCollections={customCollections}
+          onUpdateCollections={updateCollections}
+          tutorials={tutorials}
+          onUpdateTutorials={updateTutorials}
+          availableProducts={products}
+          onProductsUpdated={refreshProducts}
+        />
+        {toast.visible && <div className="toast"><Check size={17} /> {toast.message}</div>}
+      </>
     );
   }
 
@@ -1629,7 +1639,7 @@ function App() {
       <footer className="site-footer">
         <div className="footer-top">
           <div className="footer-brand"><span className="footer-brand-text">Sahyadri Glow</span><p>Bringing the Essence of Sahyadri to Your Home.</p></div>
-          <div className="footer-links"><div><strong>Explore</strong><button onClick={() => switchPage('home', 'shop')}>Shop candles</button><button onClick={() => switchPage('upcoming')}>Upcoming candles</button><button onClick={() => switchPage('tutorials')}>Tutorials</button><button onClick={() => navigate('story')}>Our story</button><button onClick={() => navigate('contact')}>Contact</button></div><div><strong>Help</strong><button onClick={() => showToast('Shipping: ₹100 up to 1kg, ₹150 up to 2kg, ₹200 up to 3kg. Delivery in 5-7 business days across India.')}>Shipping & returns</button><a href="tel:8275165651">Call: 8275165651</a><a href="https://www.instagram.com/sahyadriglow" target="_blank" rel="noreferrer">Instagram</a></div></div>
+          <div className="footer-links"><div><strong>Explore</strong><button onClick={() => switchPage('home', 'shop')}>Shop candles</button><button onClick={() => switchPage('upcoming')}>Upcoming candles</button><button onClick={() => switchPage('tutorials')}>Tutorials</button><button onClick={() => navigate('story')}>Our story</button><button onClick={() => navigate('contact')}>Contact</button></div><div><strong>Help</strong><button onClick={() => showToast('Shipping: ₹90 up to 1kg, ₹150 up to 2kg, ₹200 up to 3kg, ₹260 up to 4kg. Delivery in 5-7 business days across India.')}>Shipping & returns</button><a href="tel:8275165651">Call: 8275165651</a><a href="https://www.instagram.com/sahyadriglow" target="_blank" rel="noreferrer">Instagram</a></div></div>
           <div className="footer-instagram"><Instagram size={19} /><span>@sahyadriglow</span><a href="https://www.instagram.com/sahyadriglow" target="_blank" rel="noreferrer">Follow along <ArrowRight size={15} /></a></div>
         </div>
         <div className="footer-bottom"><span>© 2026 Sahyadri Glow</span><span>Made with warmth in India</span><span>Privacy · Terms</span></div>
@@ -1729,7 +1739,7 @@ function App() {
                         setSelectedProduct(prod);
                       }}
                     >
-                      <img src={getProductImages(prod)[0]} alt={prod.name} />
+                      <img src={getProductPrimaryPhoto(prod)} alt={prod.name} />
                       <div>
                         <strong>{prod.name}</strong>
                         <span>₹{salePrice.toLocaleString('en-IN')}</span>
@@ -2187,7 +2197,7 @@ function CartDrawer({
         <div className="cart-items">
           {cart.map((item) => (
             <div className="cart-item" key={item.cartItemId || item.id}>
-              <img src={getProductImages(item)[0]} alt={item.name} />
+              <img src={getProductPrimaryPhoto(item)} alt={item.name} />
               <div className="cart-item-details">
                 <div className="cart-item-header">
                   <h3>{item.name}</h3>
@@ -3895,7 +3905,7 @@ function AdminPanel({
             <div className="admin-table">
               {currentShopProducts.map((product) => (
                 <div className="admin-row" key={product.id}>
-                  <div className="admin-row-image"><img src={getProductImages(product)[0]} alt={product.name} width="56" height="56" loading="lazy" /></div>
+                  <div className="admin-row-image"><img src={getProductPrimaryPhoto(product)} alt={product.name} width="56" height="56" loading="lazy" /></div>
                   <div className="admin-row-info">
                     <h3>{product.name}</h3>
                     <span>{product.category === 'blend' ? 'Signature blend' : 'Single fragrance'}</span>
@@ -3960,7 +3970,7 @@ function AdminPanel({
             <div className="admin-table">
               {upcomingList.map((product) => (
                 <div className="admin-row" key={product.id}>
-                  <div className="admin-row-image"><img src={getProductImages(product)[0]} alt={product.name} width="56" height="56" loading="lazy" /></div>
+                  <div className="admin-row-image"><img src={getProductPrimaryPhoto(product)} alt={product.name} width="56" height="56" loading="lazy" /></div>
                   <div className="admin-row-info">
                     <h3>{product.name} <span className="admin-upcoming-pill">Upcoming</span></h3>
                     <span>{product.category === 'blend' ? 'Signature blend' : 'Single fragrance'}</span>
@@ -4105,7 +4115,7 @@ function AdminPanel({
               customCollections.map((col) => {
                 const sourceProducts = products.length > 0 ? products : availableProducts;
                 const colProds = sourceProducts.filter((p) => col.productIds.includes(p.id));
-                const coverSrc = col.image_url || (colProds[0] ? getProductImages(colProds[0])[0] : '');
+                const coverSrc = col.image_url || (colProds[0] ? getProductPrimaryPhoto(colProds[0]) : '');
                 return (
                   <div className="admin-collection-card" key={col.id}>
                     {coverSrc && (
@@ -4140,7 +4150,7 @@ function AdminPanel({
                       <div className="admin-col-thumbs">
                         {colProds.slice(0, 6).map((p) => (
                           <div className="admin-col-thumb" key={p.id} title={`${p.name} (₹${p.sale_price_inr || p.price_inr})`}>
-                            <img src={getProductImages(p)[0]} alt={p.name} />
+                            <img src={getProductPrimaryPhoto(p)} alt={p.name} />
                           </div>
                         ))}
                         {colProds.length > 6 && (
@@ -4913,7 +4923,18 @@ function AdminPanel({
         isUpcomingInitial={isAddingUpcoming}
         availableProducts={products}
         onClose={() => { setEditingProduct(null); setIsAdding(false); setIsAddingCombo(false); setIsAddingUpcoming(false); }}
-        onSaved={() => {
+        onSaved={(savedProduct) => {
+          if (savedProduct) {
+            setProducts((prev) => {
+              const idx = prev.findIndex((p) => p.id === savedProduct.id);
+              if (idx !== -1) {
+                const copy = [...prev];
+                copy[idx] = savedProduct;
+                return copy;
+              }
+              return [savedProduct, ...prev];
+            });
+          }
           setEditingProduct(null);
           setIsAdding(false);
           setIsAddingCombo(false);
@@ -5018,10 +5039,10 @@ function TutorialEditModal({
             <h2>{isEditing ? 'Edit Tutorial Video' : 'Add Tutorial Video'}</h2>
             <p>Paste a YouTube, YouTube Shorts, Vimeo, or MP4 link, or upload a short video clip.</p>
           </div>
-          <button className="icon-button" onClick={onClose}><X size={18} /></button>
+          <button type="button" className="icon-button" onClick={onClose}><X size={18} /></button>
         </div>
 
-        <form onSubmit={handleSubmit} className="collection-form">
+        <form onSubmit={handleSubmit} className="collection-form" noValidate>
           <div className="collection-form-scrollable">
             <div className="field">
               <label>Tutorial Title *</label>
@@ -5061,7 +5082,12 @@ function TutorialEditModal({
                 type="text"
                 placeholder="https://www.youtube.com/watch?v=... or https://.../video.mp4"
                 value={videoUrl.startsWith('data:video/') ? '(Uploaded local video file ready)' : videoUrl}
-                onChange={(e) => setVideoUrl(e.target.value)}
+                onChange={(e) => {
+                  if (!videoUrl.startsWith('data:video/')) {
+                    setVideoUrl(e.target.value);
+                  }
+                }}
+                readOnly={videoUrl.startsWith('data:video/')}
                 required
               />
               <div className="tutorial-upload-row">
@@ -5072,6 +5098,15 @@ function TutorialEditModal({
                 >
                   <Upload size={14} /> Or upload video file from device (max 4MB)
                 </button>
+                {videoUrl.startsWith('data:video/') && (
+                  <button
+                    type="button"
+                    className="picker-quick-btn"
+                    onClick={() => setVideoUrl('')}
+                  >
+                    <X size={13} /> Clear uploaded file
+                  </button>
+                )}
                 <input
                   ref={videoFileRef}
                   type="file"
@@ -5268,10 +5303,10 @@ function CollectionEditModal({
             <h2>{isEditing ? 'Edit Collection Folder' : 'Create Collection Folder'}</h2>
             <p>Customise the collection name, cover photo, and select the candles &amp; combos inside this folder.</p>
           </div>
-          <button className="icon-button" onClick={onClose}><X size={18} /></button>
+          <button type="button" className="icon-button" onClick={onClose}><X size={18} /></button>
         </div>
 
-        <form onSubmit={handleFormSubmit} className="collection-form">
+        <form onSubmit={handleFormSubmit} className="collection-form" noValidate>
           <div className="collection-form-scrollable">
             <div className="field-group-2">
               <div className="field">
@@ -5306,13 +5341,12 @@ function CollectionEditModal({
             </div>
 
             <div className="field">
-              <label>Collection Description *</label>
+              <label>Collection Description</label>
               <textarea
                 rows={2}
                 placeholder="Describe the mood, fragrance inspiration, or ritual for this collection..."
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                required
               />
             </div>
 
@@ -5425,7 +5459,7 @@ function CollectionEditModal({
                         checked={isChecked}
                         onChange={() => {}}
                       />
-                      <img src={getProductImages(p)[0]} alt={p.name} />
+                      <img src={getProductPrimaryPhoto(p)} alt={p.name} />
                       <div className="picker-item-info">
                         <strong>{p.name}</strong>
                         <span>{p.fragrance || (p.category === 'blend' ? 'Signature Blend' : 'Artisanal')}</span>
@@ -5466,7 +5500,7 @@ function ProductEditForm({
   isUpcomingInitial?: boolean;
   availableProducts?: Product[];
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (savedProduct?: Product) => void;
   showToast: (msg: string) => void;
 }) {
   const isEditing = !!product;
@@ -5481,6 +5515,7 @@ function ProductEditForm({
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [urlInput, setUrlInput] = useState('');
+  const [formError, setFormError] = useState('');
 
   const initialImages: string[] = product ? getProductImages(product) : [];
 
@@ -5589,7 +5624,7 @@ function ProductEditForm({
         }
         const img = new Image();
         img.onload = () => {
-          const maxDim = 1200;
+          const maxDim = 960;
           let { width, height } = img;
           if (width > maxDim || height > maxDim) {
             if (width > height) {
@@ -5606,7 +5641,7 @@ function ProductEditForm({
           const ctx = canvas.getContext('2d');
           if (ctx) {
             ctx.drawImage(img, 0, 0, width, height);
-            const compressed = canvas.toDataURL('image/jpeg', 0.85);
+            const compressed = canvas.toDataURL('image/jpeg', 0.78);
             newlyAdded.push(compressed);
           } else {
             newlyAdded.push(resultUrl);
@@ -5659,7 +5694,7 @@ function ProductEditForm({
           name: found.name,
           quantity: qty,
           unitPrice: found.sale_price_inr ?? found.price_inr ?? 299,
-          image: getProductImages(found)[0],
+          image: getProductPrimaryPhoto(found),
         },
       ];
     });
@@ -5724,41 +5759,78 @@ function ProductEditForm({
     showToast(`Imported ${imagesToUse.length} candle photo(s) to combo gallery!`);
   };
 
-  const parsedPrice = form.price_inr ? parseFloat(form.price_inr) : null;
-  const parsedSalePrice = form.sale_price_inr ? parseFloat(form.sale_price_inr) : null;
+  const parsedPrice = form.price_inr.trim() ? parseFloat(form.price_inr) : null;
+  const parsedSalePrice = form.sale_price_inr.trim() ? parseFloat(form.sale_price_inr) : null;
   const savings = parsedPrice && parsedSalePrice && parsedPrice > parsedSalePrice ? parsedPrice - parsedSalePrice : 0;
   const discountPercent = parsedPrice && savings > 0 ? Math.round((savings / parsedPrice) * 100) : 0;
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    setFormError('');
     setSaving(true);
 
     const isCombo = mode === 'combo';
-    if (isCombo && comboItems.length === 0 && !isEditing) {
-      showToast('Please add at least one candle to your combo pack.');
+    const trimmedName = form.name.trim();
+    if (!trimmedName) {
+      const msg = isCombo ? 'Please enter a Combo Pack Name at the top.' : 'Please enter a Product Name at the top.';
+      setFormError(msg);
+      showToast(msg);
       setSaving(false);
       return;
     }
 
-    const cleanName = sanitizeInput(form.name || (isCombo ? 'Artisanal Candle Combo Pack' : 'New Candle'));
-    const cleanSlug = sanitizeInput(
-      form.slug || cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `combo-${Date.now()}`
-    );
+    if (isCombo && comboItems.length === 0 && availableProducts.length > 0 && !isEditing && !trimmedName) {
+      const msg = 'Please add at least one candle to your combo pack.';
+      setFormError(msg);
+      showToast(msg);
+      setSaving(false);
+      return;
+    }
+
+    if (parsedPrice === null || !Number.isFinite(parsedPrice) || parsedPrice <= 0) {
+      const msg = isCombo ? 'Please enter a valid Combine MRP (₹).' : 'Please enter a valid Regular Price (₹).';
+      setFormError(msg);
+      showToast(msg);
+      setSaving(false);
+      return;
+    }
+
+    if (parsedSalePrice === null || !Number.isFinite(parsedSalePrice) || parsedSalePrice <= 0) {
+      const msg = isCombo ? 'Please enter a valid Sale Value / Offer Price (₹).' : 'Please enter a valid Sale Price (₹).';
+      setFormError(msg);
+      showToast(msg);
+      setSaving(false);
+      return;
+    }
+
+    const cleanName = sanitizeInput(trimmedName);
+    const slugSource = (form.slug.trim() || cleanName)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    const cleanSlug = slugSource.length >= 2 ? slugSource : `candle-${Date.now()}`;
     const cleanDescription = sanitizeInput(
-      form.description || (isCombo ? `Artisanal combo pack containing ${comboItems.map((i) => `${i.quantity}x ${i.name}`).join(', ')}` : '')
+      form.description.trim() ||
+        (isCombo
+          ? comboItems.length > 0
+            ? `Artisanal combo pack containing ${comboItems.map((i) => `${i.quantity}x ${i.name}`).join(', ')}.`
+            : 'Handcrafted artisanal candle combo pack curated by Sahyadri Glow.'
+          : 'Handcrafted small-batch scented candle poured with natural wax by Sahyadri Glow.')
     );
-    const parsedWeight = form.weight_grams
-      ? parseInt(form.weight_grams, 10)
+    const rawWeight = form.weight_grams.trim() ? parseInt(form.weight_grams, 10) : NaN;
+    const parsedWeight = Number.isFinite(rawWeight) && rawWeight > 0
+      ? rawWeight
       : isCombo
       ? Math.max(200, totalComboCandles * 200)
       : null;
-    const parsedStock = parseInt(form.stock_quantity, 10) || 10;
+    const rawStock = parseInt(form.stock_quantity, 10);
+    const parsedStock = Number.isFinite(rawStock) && rawStock >= 0 ? rawStock : 10;
 
     const mainImageUrl = form.images.length > 0
       ? form.images.length === 1
         ? form.images[0]
         : `__MULTI__${JSON.stringify(form.images)}`
-      : '';
+      : '/images/logo_b.png';
 
     const validation = productSchema.safeParse({
       name: cleanName,
@@ -5768,7 +5840,7 @@ function ProductEditForm({
       image_url: mainImageUrl.trim() || '/images/logo_b.png',
       price_inr: parsedPrice,
       sale_price_inr: parsedSalePrice,
-      size_label: form.size_label ? sanitizeInput(form.size_label) : (isCombo ? `Combo Pack (${totalComboCandles} Candles)` : null),
+      size_label: form.size_label ? sanitizeInput(form.size_label) : (isCombo ? `Combo Pack (${Math.max(1, totalComboCandles)} Candles)` : null),
       weight_grams: parsedWeight,
       fragrance: form.fragrance ? sanitizeInput(form.fragrance) : (isCombo ? 'Assorted Blend' : null),
       stock_quantity: parsedStock,
@@ -5778,7 +5850,9 @@ function ProductEditForm({
     });
 
     if (!validation.success) {
-      showToast(validation.error.issues[0]?.message || 'Please check product values.');
+      const msg = validation.error.issues[0]?.message || 'Please check product values.';
+      setFormError(msg);
+      showToast(msg);
       setSaving(false);
       return;
     }
@@ -5791,7 +5865,7 @@ function ProductEditForm({
       p_image_url: mainImageUrl.trim(),
       p_price_inr: parsedPrice,
       p_sale_price_inr: parsedSalePrice,
-      p_size_label: form.size_label ? sanitizeInput(form.size_label) : (isCombo ? `Combo Pack (${totalComboCandles} Candles)` : null),
+      p_size_label: form.size_label ? sanitizeInput(form.size_label) : (isCombo ? `Combo Pack (${Math.max(1, totalComboCandles)} Candles)` : null),
       p_weight_grams: parsedWeight,
       p_fragrance: form.fragrance ? sanitizeInput(form.fragrance) : (isCombo ? 'Assorted Blend' : null),
       p_stock_quantity: parsedStock,
@@ -5811,7 +5885,7 @@ function ProductEditForm({
       images: form.images.length > 0 ? form.images : ['/images/logo_b.png'],
       price_inr: parsedPrice,
       sale_price_inr: parsedSalePrice,
-      size_label: form.size_label || (isCombo ? `Combo Pack (${totalComboCandles} Candles)` : null),
+      size_label: form.size_label || (isCombo ? `Combo Pack (${Math.max(1, totalComboCandles)} Candles)` : null),
       weight_grams: parsedWeight,
       fragrance: form.fragrance || (isCombo ? 'Assorted Blend' : null),
       stock_quantity: parsedStock,
@@ -5819,7 +5893,7 @@ function ProductEditForm({
       is_bestseller: form.is_bestseller,
       is_published: form.is_published,
       is_upcoming: form.is_upcoming,
-      created_at: new Date().toISOString(),
+      created_at: product?.created_at || new Date().toISOString(),
     };
 
     try {
@@ -5827,42 +5901,47 @@ function ProductEditForm({
       const filtered = storedProds.filter((p) => p.id !== newProductRecord.id);
       localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify([newProductRecord, ...filtered]));
     } catch {
-      // ignore
+      showToast('Media too large for browser storage — saved in memory for this session.');
     }
     setProductUpcomingFlag(newProductRecord.id, form.is_upcoming);
 
     try {
-      let error;
-      if (isEditing && product) {
-        ({ error } = await supabase.rpc('admin_update_product', { p_id: product.id, ...payload }));
-      } else {
-        ({ error } = await supabase.rpc('admin_create_product', payload));
-      }
-      if (error) {
-        // Fallback to table upsert if RPC unauthenticated
-        await supabase.from('products').upsert({
-          id: newProductRecord.id,
-          name: cleanName,
-          slug: cleanSlug,
-          description: cleanDescription,
-          category: isCombo ? 'blend' : form.category,
-          image_url: mainImageUrl.trim() || '/images/logo_b.png',
-          price_inr: parsedPrice,
-          sale_price_inr: parsedSalePrice,
-          size_label: form.size_label || (isCombo ? `Combo Pack (${totalComboCandles} Candles)` : null),
-          weight_grams: parsedWeight,
-          fragrance: form.fragrance || (isCombo ? 'Assorted Blend' : null),
-          stock_quantity: parsedStock,
-          is_featured: form.is_featured,
-          is_bestseller: form.is_bestseller,
-          is_published: form.is_published,
-        });
-      }
-      showToast(isEditing ? 'Product updated.' : isCombo ? 'Combo pack created successfully!' : 'Product added.');
-      onSaved();
+      const syncPromise = (async () => {
+        let error;
+        if (isEditing && product) {
+          ({ error } = await supabase.rpc('admin_update_product', { p_id: product.id, ...payload }));
+        } else {
+          ({ error } = await supabase.rpc('admin_create_product', payload));
+        }
+        if (error) {
+          await supabase.from('products').upsert({
+            id: newProductRecord.id,
+            name: cleanName,
+            slug: cleanSlug,
+            description: cleanDescription,
+            category: isCombo ? 'blend' : form.category,
+            image_url: mainImageUrl.trim() || '/images/logo_b.png',
+            price_inr: parsedPrice,
+            sale_price_inr: parsedSalePrice,
+            size_label: form.size_label || (isCombo ? `Combo Pack (${Math.max(1, totalComboCandles)} Candles)` : null),
+            weight_grams: parsedWeight,
+            fragrance: form.fragrance || (isCombo ? 'Assorted Blend' : null),
+            stock_quantity: parsedStock,
+            is_featured: form.is_featured,
+            is_bestseller: form.is_bestseller,
+            is_published: form.is_published,
+          });
+        }
+      })();
+      await Promise.race([
+        syncPromise,
+        new Promise((resolve) => window.setTimeout(resolve, 4000)),
+      ]);
+      showToast(isEditing ? 'Product updated.' : isCombo ? 'Combo pack created successfully!' : 'Product added successfully!');
+      onSaved(newProductRecord);
     } catch {
-      showToast(isCombo ? 'Combo pack saved!' : 'Product saved.');
-      onSaved();
+      showToast(isCombo ? 'Combo pack saved!' : 'Product saved!');
+      onSaved(newProductRecord);
     } finally {
       setSaving(false);
     }
@@ -5870,7 +5949,7 @@ function ProductEditForm({
 
   return <div className="modal-backdrop" onClick={onClose}>
     <div className="product-edit-modal" onClick={(event) => event.stopPropagation()}>
-      <button className="modal-close" onClick={onClose}><X size={20} /></button>
+      <button type="button" className="modal-close" onClick={onClose}><X size={20} /></button>
       
       <div className="product-edit-header-row">
         <div>
@@ -5909,7 +5988,7 @@ function ProductEditForm({
         )}
       </div>
 
-      <form onSubmit={handleSubmit} className="product-edit-form">
+      <form onSubmit={handleSubmit} className="product-edit-form" noValidate>
         <div className="edit-form-grid">
           <label className="full-width">
             {mode === 'combo' ? 'Combo Pack Name' : 'Product Name'} <strong className="required-star">*</strong>
@@ -6237,6 +6316,12 @@ function ProductEditForm({
           <label className="edit-checkbox"><input type="checkbox" checked={form.is_bestseller} onChange={(e) => update('is_bestseller', e.target.checked)} /> Bestseller</label>
           <label className="edit-checkbox edit-checkbox-upcoming"><input type="checkbox" checked={form.is_upcoming} onChange={(e) => update('is_upcoming', e.target.checked)} /> Upcoming Candle (Show on Upcoming page)</label>
         </div>
+
+        {formError && (
+          <div className="form-error-banner" role="alert">
+            <span>{formError}</span>
+          </div>
+        )}
 
         <div className="edit-form-actions">
           <button type="button" className="button button-outline" onClick={onClose}>Cancel</button>

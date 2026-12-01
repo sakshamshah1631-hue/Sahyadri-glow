@@ -46,18 +46,24 @@ export const passwordResetSchema = z
   });
 
 export const productSchema = z.object({
-  name: z.string().min(2, 'Name is required').max(100),
-  slug: z.string().min(2).max(100).regex(/^[a-z0-9-]+$/, 'Slug must be lowercase alphanumeric with hyphens'),
-  description: z.string().min(5, 'Description is required').max(1000),
+  name: z.string().min(1, 'Product name is required').max(100),
+  slug: z.string().min(2).max(120).regex(/^[a-z0-9-]+$/, 'Slug must be lowercase alphanumeric with hyphens'),
+  description: z.string().max(1500),
   category: z.enum(['single', 'blend']),
-  image_url: z.string().min(1, 'Product image is required').refine(
-    (val) => val.startsWith('data:image/') || val.startsWith('http://') || val.startsWith('https://') || val.startsWith('/'),
-    'A valid image URL or uploaded image is required'
+  image_url: z.string().min(1, 'Product media is required').refine(
+    (val) =>
+      val.startsWith('__MULTI__[') ||
+      val.startsWith('data:image/') ||
+      val.startsWith('data:video/') ||
+      val.startsWith('http://') ||
+      val.startsWith('https://') ||
+      val.startsWith('/'),
+    'A valid image/video URL or uploaded media file is required'
   ),
   price_inr: z.number().nullable(),
   sale_price_inr: z.number().nullable(),
   size_label: z.string().nullable(),
-  weight_grams: z.number().int().positive().nullable(),
+  weight_grams: z.number().int().nonnegative().nullable(),
   fragrance: z.string().nullable(),
   stock_quantity: z.number().int().nonnegative(),
   is_featured: z.boolean(),
