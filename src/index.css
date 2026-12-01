@@ -1220,6 +1220,49 @@ input, textarea, select {
   font-weight: 600;
 }
 
+.product-folder-assign-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #faf5ef;
+  border: 1px solid rgba(43, 33, 27, 0.12);
+}
+
+.folder-assign-label {
+  display: block;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #5c4334;
+  margin-bottom: 8px;
+}
+
+.folder-assign-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.folder-assign-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(43, 33, 27, 0.22);
+  background: #ffffff;
+  color: #251e1a;
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.folder-assign-pill.active {
+  background: #251e1a;
+  color: #fdf9f4;
+  border-color: #251e1a;
+}
+
 @keyframes toastIn {
   from { opacity: 0; transform: translate(-50%, 20px); }
   to { opacity: 1; transform: translate(-50%, 0); }

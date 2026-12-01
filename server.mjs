@@ -40,7 +40,7 @@ const MONGODB_DB = (process.env.MONGODB_DB || 'sahyadri_glow').trim();
 // Default owner SHA-256 hash matches frontend DEFAULT_OWNER_PASSWORD_HASH
 const DEFAULT_OWNER_HASH =
   '2011a5a05543e2c76b692851bbbd67b06f7f8184fe353a3ebec0581d60c5be7c';
-const MAX_MEDIA_BYTES = 105 * 1024 * 1024; // 105MB ceiling for 100MB uploads
+const MAX_MEDIA_BYTES = 205 * 1024 * 1024; // 205MB ceiling for 200MB uploads
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
@@ -364,7 +364,7 @@ const server = http.createServer(async (req, res) => {
         if (received > MAX_MEDIA_BYTES) {
           aborted = true;
           uploadStream.abort();
-          sendJson(res, 413, { error: 'File exceeds 100MB limit' });
+          sendJson(res, 413, { error: 'File exceeds 200MB limit' });
           req.destroy();
         }
       });
@@ -392,7 +392,7 @@ const server = http.createServer(async (req, res) => {
         aborted = true;
         writeStream.destroy();
         fs.rm(destPath, { force: true }, () => {});
-        sendJson(res, 413, { error: 'File exceeds 100MB limit' });
+        sendJson(res, 413, { error: 'File exceeds 200MB limit' });
         req.destroy();
       }
     });
@@ -496,6 +496,9 @@ const server = http.createServer(async (req, res) => {
   });
   fs.createReadStream(targetPath).pipe(res);
 });
+
+server.requestTimeout = 0;
+server.headersTimeout = 60000;
 
 server.listen(PORT, () => {
   console.log(`Sahyadri Glow server listening on port ${PORT}`);

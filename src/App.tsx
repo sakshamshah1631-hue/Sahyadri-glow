@@ -311,7 +311,21 @@ type StoreConfigPayload = {
 function applyServerStoreToLocal(serverData: StoreConfigPayload): void {
   try {
     if (Array.isArray(serverData.products)) {
-      localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(serverData.products));
+      try {
+        localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(serverData.products));
+      } catch {
+        // Fallback: store compact metadata if inline base64 exceeds mobile localStorage quota
+        const compact = serverData.products.map((p: any) => ({
+          ...p,
+          image_url: typeof p.image_url === 'string' && p.image_url.length > 40000 ? '/images/logo_b.png' : p.image_url,
+          images: undefined,
+        }));
+        try {
+          localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(compact));
+        } catch {
+          // ignore
+        }
+      }
     }
     if (Array.isArray(serverData.collections)) {
       localStorage.setItem(COLLECTIONS_STORAGE_KEY, JSON.stringify(serverData.collections));
@@ -448,7 +462,7 @@ function parseVideoEmbed(url: string): { type: 'youtube' | 'vimeo' | 'video'; sr
 }
 
 const MAX_PRODUCT_MEDIA = 8;
-const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024; // 100MB
+const MAX_VIDEO_UPLOAD_BYTES = 200 * 1024 * 1024; // 200MB
 
 const idbMediaUrlCache = new Map<string, string>();
 
@@ -5054,8 +5068,9 @@ function AdminPanel({
         isComboInitial={isAddingCombo}
         isUpcomingInitial={isAddingUpcoming}
         availableProducts={products}
+        collections={customCollections}
         onClose={() => { setEditingProduct(null); setIsAdding(false); setIsAddingCombo(false); setIsAddingUpcoming(false); }}
-        onSaved={(savedProduct) => {
+        onSaved={(savedProduct, updatedCols) => {
           if (savedProduct) {
             setProducts((prev) => {
               const idx = prev.findIndex((p) => p.id === savedProduct.id);
@@ -5067,11 +5082,13 @@ function AdminPanel({
               return [savedProduct, ...prev];
             });
           }
+          if (updatedCols) {
+            onUpdateCollections(updatedCols);
+          }
           setEditingProduct(null);
           setIsAdding(false);
           setIsAddingCombo(false);
           setIsAddingUpcoming(false);
-          void loadProducts();
           void onProductsUpdated?.();
         }}
         showToast={showToast}
@@ -5130,7 +5147,7 @@ function TutorialEditModal({
       return;
     }
     if (file.size > MAX_VIDEO_UPLOAD_BYTES) {
-      showToast('Video file exceeds 100MB limit. For larger videos, paste a YouTube or MP4 URL!');
+      showToast('Video file exceeds 200MB limit. For larger videos, paste a YouTube or MP4 URL!');
       return;
     }
     setIsUploadingVideo(true);
@@ -5245,7 +5262,7 @@ function TutorialEditModal({
                   onClick={() => videoFileRef.current?.click()}
                   disabled={isUploadingVideo}
                 >
-                  <Upload size={14} /> {isUploadingVideo ? 'Saving video...' : 'Upload video file from device (max 100MB)'}
+                  <Upload size={14} /> {isUploadingVideo ? 'Saving video...' : 'Upload video file from device (max 200MB)'}
                 </button>
                 {(videoUrl.startsWith('data:video/') ||
                   videoUrl.startsWith('idb://') ||
@@ -5642,6 +5659,7 @@ function ProductEditForm({
   isComboInitial = false,
   isUpcomingInitial = false,
   availableProducts = [],
+  collections = [],
   onClose,
   onSaved,
   showToast,
@@ -5650,8 +5668,9 @@ function ProductEditForm({
   isComboInitial?: boolean;
   isUpcomingInitial?: boolean;
   availableProducts?: Product[];
+  collections?: CustomCollection[];
   onClose: () => void;
-  onSaved: (savedProduct?: Product) => void;
+  onSaved: (savedProduct?: Product, updatedCollections?: CustomCollection[]) => void;
   showToast: (msg: string) => void;
 }) {
   const isEditing = !!product;
@@ -5667,6 +5686,17 @@ function ProductEditForm({
   const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [urlInput, setUrlInput] = useState('');
   const [formError, setFormError] = useState('');
+  const [selectedFolderIds, setSelectedFolderIds] = useState<string[]>(() =>
+    product
+      ? collections.filter((c) => c.productIds.includes(product.id)).map((c) => c.id)
+      : []
+  );
+
+  const toggleFolder = (colId: string) => {
+    setSelectedFolderIds((prev) =>
+      prev.includes(colId) ? prev.filter((id) => id !== colId) : [...prev, colId]
+    );
+  };
 
   const initialImages: string[] = product ? getProductImages(product) : [];
 
@@ -5760,7 +5790,7 @@ function ProductEditForm({
         return;
       }
       if (isVid && file.size > MAX_VIDEO_UPLOAD_BYTES) {
-        showToast('Video upload max 100MB (or paste a YouTube/Vimeo/MP4 URL for larger videos).');
+        showToast('Video upload max 200MB (or paste a YouTube/Vimeo/MP4 URL for larger videos).');
         finishOne();
         return;
       }
@@ -5796,12 +5826,27 @@ function ProductEditForm({
           const ctx = canvas.getContext('2d');
           if (ctx) {
             ctx.drawImage(img, 0, 0, width, height);
-            const compressed = canvas.toDataURL('image/jpeg', 0.78);
-            newlyAdded.push(compressed);
+            canvas.toBlob(
+              async (blob) => {
+                if (blob) {
+                  const jpgFile = new File([blob], `photo_${Date.now()}.jpg`, { type: 'image/jpeg' });
+                  const uploadedUrl = await uploadMediaFileToServer(jpgFile, getActiveOwnerHash());
+                  if (uploadedUrl) {
+                    newlyAdded.push(uploadedUrl);
+                    finishOne();
+                    return;
+                  }
+                }
+                newlyAdded.push(canvas.toDataURL('image/jpeg', 0.78));
+                finishOne();
+              },
+              'image/jpeg',
+              0.78
+            );
           } else {
             newlyAdded.push(resultUrl);
+            finishOne();
           }
-          finishOne();
         };
         img.onerror = () => finishOne();
         img.src = resultUrl;
@@ -6012,24 +6057,7 @@ function ProductEditForm({
       return;
     }
 
-    const payload = {
-      p_name: cleanName,
-      p_slug: cleanSlug,
-      p_description: cleanDescription,
-      p_category: isCombo ? 'blend' : form.category,
-      p_image_url: mainImageUrl.trim(),
-      p_price_inr: parsedPrice,
-      p_sale_price_inr: parsedSalePrice,
-      p_size_label: form.size_label ? sanitizeInput(form.size_label) : (isCombo ? `Combo Pack (${Math.max(1, totalComboCandles)} Candles)` : null),
-      p_weight_grams: parsedWeight,
-      p_fragrance: form.fragrance ? sanitizeInput(form.fragrance) : (isCombo ? 'Assorted Blend' : null),
-      p_stock_quantity: parsedStock,
-      p_is_featured: form.is_featured,
-      p_is_bestseller: form.is_bestseller,
-      p_is_published: form.is_published,
-    };
-
-    // Store in local cache so product / combo is immediately available across tabs
+    // Store in local cache & server so product / combo is immediately available across all devices
     const newProductRecord: Product = {
       id: product?.id || `prod_${Date.now()}`,
       name: cleanName,
@@ -6051,20 +6079,45 @@ function ProductEditForm({
       created_at: product?.created_at || new Date().toISOString(),
     };
 
-    let nextProductsList: Product[] = [newProductRecord];
+    const existingMergedMap = new Map<string, Product>();
+    for (const p of availableProducts) {
+      existingMergedMap.set(p.id, p);
+    }
     try {
       const storedProds = JSON.parse(localStorage.getItem(PRODUCTS_STORAGE_KEY) ?? '[]') as Product[];
-      const filtered = storedProds.filter((p) => p.id !== newProductRecord.id);
-      nextProductsList = [newProductRecord, ...filtered];
+      for (const p of storedProds) {
+        if (!existingMergedMap.has(p.id)) existingMergedMap.set(p.id, p);
+      }
+    } catch {
+      // ignore
+    }
+    existingMergedMap.delete(newProductRecord.id);
+    const nextProductsList: Product[] = [newProductRecord, ...Array.from(existingMergedMap.values())];
+
+    try {
       localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(nextProductsList));
     } catch {
-      showToast('Media too large for browser storage — saved in memory for this session.');
+      // MongoDB GridFS keeps media off localStorage; warn softly only if localStorage cache is full
     }
     setProductUpcomingFlag(newProductRecord.id, form.is_upcoming);
+
+    // Update collection folder assignments if folders exist
+    const nextCollections = collections.map((col) => {
+      const hasProduct = col.productIds.includes(newProductRecord.id);
+      const shouldInclude = selectedFolderIds.includes(col.id);
+      if (shouldInclude && !hasProduct) {
+        return { ...col, productIds: [...col.productIds, newProductRecord.id] };
+      }
+      if (!shouldInclude && hasProduct) {
+        return { ...col, productIds: col.productIds.filter((pid) => pid !== newProductRecord.id) };
+      }
+      return col;
+    });
 
     try {
       const syncedToServer = await syncStoreConfigToCloud({
         products: nextProductsList,
+        collections: nextCollections,
         upcomingIds: getUpcomingIdMap(),
       });
       showToast(
@@ -6080,10 +6133,10 @@ function ProductEditForm({
               ? 'Combo pack created!'
               : 'Product added successfully!'
       );
-      onSaved(newProductRecord);
+      onSaved(newProductRecord, nextCollections);
     } catch {
       showToast(isCombo ? 'Combo pack saved!' : 'Product saved!');
-      onSaved(newProductRecord);
+      onSaved(newProductRecord, nextCollections);
     } finally {
       setSaving(false);
     }
@@ -6451,6 +6504,28 @@ function ProductEditForm({
           <label>Weight (grams)<input type="number" value={form.weight_grams} onChange={(e) => update('weight_grams', e.target.value)} placeholder={mode === 'combo' ? (totalComboCandles * 200).toString() : '200'} /></label>
           <label>Stock quantity<input type="number" value={form.stock_quantity} onChange={(e) => update('stock_quantity', e.target.value)} placeholder="10" /></label>
         </div>
+
+        {collections.length > 0 && (
+          <div className="product-folder-assign-box">
+            <label className="folder-assign-label">Show Inside Collection Folders</label>
+            <div className="folder-assign-pills">
+              {collections.map((col) => {
+                const isSelected = selectedFolderIds.includes(col.id);
+                return (
+                  <button
+                    key={col.id}
+                    type="button"
+                    className={`folder-assign-pill ${isSelected ? 'active' : ''}`}
+                    onClick={() => toggleFolder(col.id)}
+                  >
+                    {isSelected ? <Check size={13} /> : <FolderHeart size={13} />}
+                    <span>{col.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="edit-toggles">
           <label className="edit-checkbox"><input type="checkbox" checked={form.is_published} onChange={(e) => update('is_published', e.target.checked)} /> Published</label>
