@@ -2050,6 +2050,18 @@ input, textarea, select {
   gap: 6px;
 }
 
+.checkout-bottom-free-ship {
+  margin-top: 2px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(107, 142, 90, 0.12);
+  border: 1px solid rgba(107, 142, 90, 0.3);
+  color: #3f5d32;
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-align: center;
+}
+
 /* ============ CUSTOM BOX MODAL ============ */
 .custom-box-modal {
   position: fixed;

@@ -1927,7 +1927,7 @@ function App() {
       <footer className="site-footer">
         <div className="footer-top">
           <div className="footer-brand"><span className="footer-brand-text">Sahyadri Glow</span><p>Bringing the Essence of Sahyadri to Your Home.</p></div>
-          <div className="footer-links"><div><strong>Explore</strong><button onClick={() => switchPage('home', 'shop')}>Shop candles</button><button onClick={() => switchPage('upcoming')}>Upcoming candles</button><button onClick={() => switchPage('tutorials')}>Tutorials</button><button onClick={() => navigate('story')}>Our story</button><button onClick={() => navigate('contact')}>Contact</button></div><div><strong>Help</strong><button onClick={() => showToast('Shipping: ₹90 up to 1kg, ₹150 up to 2kg, ₹200 up to 3kg, ₹260 up to 4kg. Delivery in 5-7 business days across India.')}>Shipping & returns</button><a href="tel:8275165651">Call: 8275165651</a><a href="https://www.instagram.com/sahyadriglow" target="_blank" rel="noreferrer">Instagram</a></div></div>
+          <div className="footer-links"><div><strong>Explore</strong><button onClick={() => switchPage('home', 'shop')}>Shop candles</button><button onClick={() => switchPage('upcoming')}>Upcoming candles</button><button onClick={() => switchPage('tutorials')}>Tutorials</button><button onClick={() => navigate('story')}>Our story</button><button onClick={() => navigate('contact')}>Contact</button></div><div><strong>Help</strong><button onClick={() => showToast('Free shipping on orders above ₹500. Up to ₹500: ₹50 up to 0.5 kg (500g), ₹100 up to 1 kg. Delivery in 5-7 business days across India.')}>Shipping & returns</button><a href="tel:8275165651">Call: 8275165651</a><a href="https://www.instagram.com/sahyadriglow" target="_blank" rel="noreferrer">Instagram</a></div></div>
           <div className="footer-instagram"><Instagram size={19} /><span>@sahyadriglow</span><a href="https://www.instagram.com/sahyadriglow" target="_blank" rel="noreferrer">Follow along <ArrowRight size={15} /></a></div>
         </div>
         <div className="footer-bottom"><span>© 2026 Sahyadri Glow</span><span>Made with warmth in India</span><span>Privacy · Terms</span></div>
@@ -2538,7 +2538,7 @@ function CartDrawer({
             </div>
           )}
           <div><span>Subtotal</span><strong>{total ? `₹${total.toLocaleString('en-IN')}` : 'Price to be set'}</strong></div>
-          <p>Shipping and final payment details are calculated at checkout.</p>
+          <p>Free shipping on orders above ₹500. Weight-based shipping &amp; payment details are shown at checkout.</p>
           <button className="button button-dark full-button" onClick={onCheckout}>Continue to checkout <ArrowRight size={16} /></button>
         </div>
       </>}
@@ -2546,12 +2546,11 @@ function CartDrawer({
   </div>;
 }
 
-function calcShipping(totalWeight: number): number {
-  if (totalWeight <= 1000) return 90;
-  if (totalWeight <= 2000) return 150;
-  if (totalWeight <= 3000) return 200;
-  if (totalWeight <= 4000) return 260;
-  return 260 + Math.ceil((totalWeight - 4000) / 1000) * 60;
+function calcShipping(totalWeight: number, subtotal: number): number {
+  if (subtotal > 500) return 0;
+  if (totalWeight <= 500) return 50;
+  if (totalWeight <= 1000) return 100;
+  return Math.ceil(totalWeight / 500) * 50;
 }
 
 function CheckoutForm({
@@ -2579,7 +2578,7 @@ function CheckoutForm({
   const [hasRedirected, setHasRedirected] = useState(false);
 
   const totalWeight = cart.reduce((sum, item) => sum + (item.weight_grams ?? 200) * item.quantity, 0);
-  const shipping = calcShipping(totalWeight);
+  const shipping = calcShipping(totalWeight, total);
   const grandTotal = total + shipping;
 
   const upiIntentUri = `upi://pay?pa=harshalimehta4014@oksbi&pn=Harshali%20Mehta&am=${grandTotal}&cu=INR&tn=Sahyadri%20Glow%20Order`;
@@ -2750,7 +2749,11 @@ function CheckoutForm({
           ))}
           <div className="checkout-line checkout-subtotal"><span>Subtotal</span><span>{formatPrice(total)}</span></div>
           <div className="checkout-line"><span>Shipping ({totalWeight}g)</span><span>{shipping === 0 ? 'FREE' : formatPrice(shipping)}</span></div>
-          <p className="checkout-free-ship">Shipping: ₹90 up to 1 kg · ₹150 up to 2 kg · ₹200 up to 3 kg · ₹260 up to 4 kg</p>
+          <p className="checkout-free-ship">
+            {total > 500
+              ? 'Free shipping applied on orders above ₹500!'
+              : 'Orders up to ₹500: 0.5 kg (up to 500g) ₹50 · 1 kg (above 500g up to 1kg) ₹100'}
+          </p>
           <div className="checkout-line checkout-total"><span>Grand Total</span><span>{formatPrice(grandTotal)}</span></div>
         </div>
 
@@ -2926,6 +2929,7 @@ function CheckoutForm({
             </button>
           </div>
           <p className="checkout-note"><Phone size={13} /> You'll receive order receipt & WhatsApp tracking.</p>
+          <p className="checkout-bottom-free-ship">Free shipping on orders above ₹500.</p>
         </form>
       </div>
     </div>
