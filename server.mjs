@@ -646,14 +646,43 @@ const server = http.createServer(async (req, res) => {
   const ext = path.extname(targetPath).toLowerCase();
   const mime = MIME_MAP[ext] || 'application/octet-stream';
   setSecurityHeaders(res);
+
+  if (ext === '.html') {
+    const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    const rawProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+    const effectiveProto = rawProto || (/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(rawHost) ? 'http' : 'https');
+    let html = fs.readFileSync(targetPath, 'utf8');
+    if (rawHost) {
+      const requestOrigin = `${effectiveProto}://${rawHost}`;
+      html = html.replaceAll('https://sahyadri-glow-5l0k.onrender.com', requestOrigin);
+    }
+    const htmlBuf = Buffer.from(html, 'utf8');
+    res.writeHead(200, {
+      'Content-Type': mime,
+      'Content-Length': htmlBuf.length,
+      'Cache-Control': 'no-store',
+    });
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    res.end(htmlBuf);
+    return;
+  }
+
+  const stat = fs.statSync(targetPath);
   res.writeHead(200, {
     'Content-Type': mime,
-    'Cache-Control': ext === '.html'
-      ? 'no-store'
-      : pathname.startsWith('/images/')
-        ? 'public, max-age=3600, must-revalidate'
-        : 'public, max-age=31536000',
+    'Content-Length': stat.size,
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': pathname.startsWith('/images/')
+      ? 'public, max-age=86400, must-revalidate'
+      : 'public, max-age=31536000',
   });
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
   fs.createReadStream(targetPath).pipe(res);
   } catch (err) {
     console.error('Unhandled request error:', err?.message || err);
